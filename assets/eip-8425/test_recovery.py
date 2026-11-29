@@ -6,6 +6,8 @@ Set EIP8425_VERIFIER to the compiled eip8425 executable for the proof fixture.
 import hmac
 import os
 import struct
+import subprocess
+import sys
 import unittest
 from dataclasses import replace
 from hashlib import sha256
@@ -14,7 +16,8 @@ from unittest.mock import Mock, patch
 
 from eth_hash.auto import keccak
 
-from witness import encode_witness
+from generate_vector import vector_witness
+from witness import encode_seed_witness, mnemonic_seed, parse_path
 
 from recovery import (
     Account, Context, FrameGas, InvalidRecoveryFrame, OutOfGas, PROOF_BYTES,
@@ -22,18 +25,18 @@ from recovery import (
 )
 
 
-ACCOUNT = bytes.fromhex("9858effd232b4033e47d90003d41ec34ecaeda94")
+ACCOUNT = bytes.fromhex("29379f45f515c494483298225d1b347f73d1babf")
 SOURCE = b"\x11" * 20
 SPONSOR = b"\x22" * 20
 DELEGATION = b"\xef\x01\x00" + b"\x33" * 20
 CODE = b"\x00"  # One STOP byte suffices to test code adoption.
-TAG = bytes.fromhex("7569b0d2192c429516d9c6a701322c51a72c3f6e8e5c296d0cdc86a85f239fd4")
+TAG = bytes.fromhex("a34052ff5d058c8e2a6bb8f638641423bdbff31fb29b2877f9d544abe75ce5b4")
 PREFIX = bytes(8) + SOURCE + keccak(CODE) + TAG
 UNVERIFIED_FRAME = PREFIX + bytes(PROOF_BYTES)
 CONTEXT = Context(chain_id=1, recovery_active=True, payer=SPONSOR)
 SOURCE_ACCOUNT = Account(nonce=1, code=CODE, storage={1: 100})
 REQUEST = CONTEXT.chain_id.to_bytes(32, "big") + ACCOUNT + PREFIX
-CLAIM_DIGEST = bytes.fromhex("d0494cc8a16bf559c47bfaeed1c1e304552a0a7a67b9ef4fd0dd3e832e3e8b6c")
+CLAIM_DIGEST = bytes.fromhex("401b6bf495637c89d5fa0aa5d4a0298275bcc9d24b1e69d49a3ad604f3bf13ec")
 ZK_DIR = Path(__file__).resolve().parent / "zk"
 
 
@@ -48,26 +51,54 @@ def unexpected_verification(request, proof):
 
 
 class WalletInputTests(unittest.TestCase):
-    def test_mnemonic_request_vector(self):
-        words = " ".join(["abandon"] * 11 + ["about"])
-        witness = encode_witness(words, "", 0, 0, 0, 1, 0, SOURCE, keccak(CODE))
-        seed = bytes.fromhex(
-            "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc1"
-            "9a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4"
-        )
-        self.assertEqual(witness, seed + bytes(12) + (1).to_bytes(32, "big") + PREFIX[:60])
-        intent = b"EIP-8425/recover/v1" + witness[76:108] + ACCOUNT + witness[108:]
+    def test_bip32_request_vector(self):
+        seed = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
+        path = bytes.fromhex("80000000 00000001")
+        self.assertEqual(vector_witness(), bytes([16, 2]) + seed + path + REQUEST[:32] + PREFIX[:60])
+        intent = b"EIP-8425/recover/v1" + REQUEST[:32] + ACCOUNT + PREFIX[:60]
         tag = hmac.digest(seed, intent, "sha256")
         self.assertEqual(tag, TAG)
         self.assertEqual(keccak(intent + tag).hex(),
-                         "252419d58526576f175dce2f379c279d357d335871beb2a2c29f9a46fedb32d8")
+                         "f16c3a4aca62304b9e922848a695fbbb4433020c161d5d7e18ce966da916c9ad")
 
     def test_bip39_passphrase(self):
         words = " ".join(["abandon"] * 11 + ["about"])
-        witness = encode_witness(words, "TREZOR", 0, 0, 0, 1, 0, SOURCE, keccak(CODE))
-        self.assertEqual(witness[:64].hex(),
+        self.assertEqual(mnemonic_seed(words, "").hex(),
+                         "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc1"
+                         "9a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4")
+        self.assertEqual(mnemonic_seed(words, "TREZOR").hex(),
                          "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e5349553"
                          "1f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04")
+
+    def test_witness_cli_requires_path(self):
+        result = subprocess.run(
+            [sys.executable, ZK_DIR.parent / "witness.py", "--chain-id", "1", "--nonce", "0",
+             "--source", SOURCE.hex(), "--code-hash", keccak(CODE).hex()],
+            stdin=subprocess.DEVNULL, capture_output=True, start_new_session=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"required: --path", result.stderr)
+        self.assertEqual(result.stdout, b"")
+
+    def test_bip32_seed_and_path_encoding(self):
+        seed = bytes(range(16))
+        context = REQUEST[:32] + PREFIX[:60]
+
+        def encode(seed, path):
+            return encode_seed_witness(seed, path, 1, 0, SOURCE, keccak(CODE))
+
+        self.assertEqual(encode(seed, "m"), bytes([16, 0]) + seed + context)
+        self.assertEqual(encode(seed, "m/0'/1"),
+                         bytes([16, 2]) + seed + bytes.fromhex("80000000 00000001") + context)
+        self.assertEqual(parse_path("m/2147483647/2147483647'"), [2**31 - 1, 2**32 - 1])
+        self.assertEqual(encode(bytes(64), "m" + "/0" * 255),
+                         bytes([64, 255]) + bytes(64 + 4 * 255) + context)
+        for length in (15, 65):
+            with self.subTest(length=length), self.assertRaises(ValueError):
+                encode(bytes(length), "m")
+        for path in ("", "0/1", "m/", "m//1", "m/-1", "m/2147483648", "m/0''", "m" + "/0" * 256):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                encode(seed, path)
 
     def test_receipt_claim_vector(self):
         def tagged(label, children, words=()):
@@ -75,10 +106,10 @@ class WalletInputTests(unittest.TestCase):
             data += b"".join(struct.pack("<I", word) for word in words)
             return sha256(data + struct.pack("<H", len(children))).digest()
 
-        journal = ACCOUNT + TAG + keccak(b"EIP-8425/recover/v1" + REQUEST)
         image_id = bytes.fromhex((ZK_DIR / "image-id.hex").read_text().strip())
         zero = bytes(32)
         post = tagged("risc0.SystemState", [zero], [0])
+        journal = ACCOUNT + TAG + keccak(b"EIP-8425/recover/v1" + REQUEST)
         output = tagged("risc0.Output", [sha256(journal).digest(), zero])
         claim = tagged("risc0.ReceiptClaim", [zero, image_id, post, output], [0, 0])
         self.assertEqual(claim, CLAIM_DIGEST)
@@ -220,8 +251,8 @@ class StateTransitionTests(unittest.TestCase):
 class GeneratedProofTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        request = ZK_DIR / "vectors/request.bin"
-        proof = ZK_DIR / "vectors/proof.bin"
+        request = ZK_DIR / "vectors/bip32-vector-1-request.bin"
+        proof = ZK_DIR / "vectors/bip32-vector-1-proof.bin"
         missing = [path.name for path in (request, proof) if not path.exists()]
         generate = "run python3 generate_vector.py in assets/eip-8425"
         if len(missing) == 2:

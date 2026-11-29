@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: CC0-1.0
 #![no_main]
 
+mod witness;
+
 use hmac::{Hmac, Mac};
 use k256::elliptic_curve::{sec1::ToEncodedPoint, PrimeField};
 use k256::{Scalar, SecretKey};
 use risc0_zkvm::guest::env;
 use sha2::{Sha256, Sha512};
 use sha3::{Digest, Keccak256};
+use std::io::Read;
 
 risc0_zkvm::guest::entry!(main);
 
@@ -20,27 +23,18 @@ fn extended_key(key: &[u8], data: &[u8]) -> (Scalar, [u8; 32]) {
     (scalar, output[32..].try_into().unwrap())
 }
 
-fn derive_account(seed: &[u8], account: u32, change: u32, index: u32) -> [u8; 20] {
-    const HARDENED: u32 = 1 << 31;
-    assert!(account < HARDENED && change <= 1 && index < HARDENED);
-
+fn derive_account(seed: &[u8], path: &[[u8; 4]]) -> [u8; 20] {
     let (mut scalar, mut chain_code) = extended_key(b"Bitcoin seed", seed);
     assert!(!bool::from(scalar.is_zero()));
-    for child in [
-        44 | HARDENED,
-        60 | HARDENED,
-        account | HARDENED,
-        change,
-        index,
-    ] {
+    for child in path {
         let mut input = [0u8; 37];
-        if child & HARDENED != 0 {
+        if u32::from_be_bytes(*child) >= 1 << 31 {
             input[1..33].copy_from_slice(&scalar.to_bytes());
         } else {
             let secret = SecretKey::from_bytes(&scalar.to_bytes()).unwrap();
             input[..33].copy_from_slice(secret.public_key().to_encoded_point(true).as_bytes());
         }
-        input[33..].copy_from_slice(&child.to_be_bytes());
+        input[33..].copy_from_slice(child);
         let (tweak, next_chain_code) = extended_key(&chain_code, &input);
         scalar += tweak;
         assert!(!bool::from(scalar.is_zero()));
@@ -55,21 +49,19 @@ fn derive_account(seed: &[u8], account: u32, change: u32, index: u32) -> [u8; 20
 }
 
 fn main() {
-    let mut input = [0u8; 168];
-    env::read_slice(&mut input);
-    let seed = &input[..64];
-    let addr = derive_account(
-        seed,
-        u32::from_be_bytes(input[64..68].try_into().unwrap()),
-        u32::from_be_bytes(input[68..72].try_into().unwrap()),
-        u32::from_be_bytes(input[72..76].try_into().unwrap()),
-    );
+    let mut input = Vec::new();
+    env::stdin()
+        .take((witness::MAX_BYTES + 1) as u64)
+        .read_to_end(&mut input)
+        .unwrap();
+    let (seed, path, context) = witness::decode(&input).expect("invalid BIP-32 witness");
+    let addr = derive_account(seed, path);
 
     let mut intent = Vec::with_capacity(131);
     intent.extend_from_slice(b"EIP-8425/recover/v1");
-    intent.extend_from_slice(&input[76..108]); // chain ID
+    intent.extend_from_slice(&context[..32]); // chain ID
     intent.extend_from_slice(&addr);
-    intent.extend_from_slice(&input[108..]); // nonce, source address, code hash
+    intent.extend_from_slice(&context[32..]); // nonce, source address, code hash
 
     let mut mac = Hmac::<Sha256>::new_from_slice(seed).unwrap();
     mac.update(&intent);
