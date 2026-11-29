@@ -38,14 +38,14 @@ def pattern(size):
 def versioned_hash(commitment):
     return b"\x01" + sha256(commitment).digest()[1:]
 
-# Test-only verifier addresses: the core proposal has not assigned them.
-NATIVE = bytes.fromhex("11" * 20)
+# LEANSPHINCS_VERIFIER at the pinned implementation revision; not assigned here.
+NATIVE = bytes.fromhex("00" * 18 + "81a3")
 CUSTOM = bytes.fromhex("22" * 20)
 
 def transaction_body(nonce, commitments=()):
     native = [NATIVE, h(b"key"), h(b"message" + uint(nonce, 4)), 0, 0]
     custom = [CUSTOM, h(b"other key"), h(b"other message"), 10000, 4]
-    return [1, nonce, bytes(20), [native, native, custom], [], [1, 1, 1],
+    return [1, nonce, bytes(20), [native, native, custom], [], [1, 1],
             [versioned_hash(c) for c in commitments]]
 
 def transaction(nonce=0, blob=False):
@@ -80,13 +80,25 @@ def transaction_hash(encoded):
     return h(FRAME_TX_TYPE + rlp(pooled_parts(encoded)[0]))
 
 def aggregatable(claim):
-    # Fixture mapping only. Activation requires the core fork's actual mapping.
+    # Only the leanSPHINCS protocol verifier maps to an aggregate dependency.
     return claim[0] == NATIVE
 
+def resolved_claim(claim, body):
+    verifier, key, message, gas, witness_len = claim
+    assert len(key) in (0, 20, 32), "claim key length"
+    key = (body[2] if key == b"" else key).rjust(32, b"\x00")
+    message = message or h(FRAME_TX_TYPE + b"\x00" + rlp(body))
+    assert len(message) == 32, "claim message length"
+    # Fixed native gas/length are fork parameters; this helper's sorting tests
+    # need only the verifier/key/message because their values are constant.
+    return verifier, key, message, gas, witness_len
+
+
 def dependencies(encoded):
-    # Fixtures use explicit 32-byte keys/messages; core resolution is not tested.
-    return sorted(set(uint(0x10, 32) + c[2] + c[1]
-                      for c in pooled_parts(encoded)[0][3] if aggregatable(c)))
+    body = pooled_parts(encoded)[0]
+    resolved = [resolved_claim(c, body) for c in body[3] if aggregatable(c)]
+    return sorted(set(uint(0x10, 32) + msg + key for _, key, msg, _, _ in resolved))
+
 
 def normalize(encoded):
     body, version, witnesses, sidecar = pooled_parts(encoded)

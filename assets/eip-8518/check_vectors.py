@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""Synthetic aggregate-only wire checks, not core execution or proof verification.
+"""Aggregate-only wire checks, not core execution or proof verification.
 
 Requires pycryptodome and rlp. --write refreshes the checked-in encoding vectors.
-The native verifier address and claim mapping are fixtures, not assigned values.
+The native verifier address is pinned in README.md, not assigned by these tests.
 """
 import json
 import sys
 from copy import deepcopy
 from pathlib import Path
 from encoding import (h, rlp, uint, transaction, pooled_parts, transaction_hash,
-                      dependencies, aggregatable, normalize, FRAME_TX_TYPE,
+                      dependencies, aggregatable, normalize, FRAME_TX_TYPE, NATIVE, resolved_claim,
                       reply_for, wrappers_response, expect_error)
 
 MAX_WRAPPER_BYTES = 2**21
 MAX_ANNOUNCEMENTS = 64
 MAX_ANNOUNCEMENT_BYTES = 6723
 MAX_REQUESTS = 32
+MAX_RESPONSE_BYTES = 2 * MAX_WRAPPER_BYTES + 4096
 
 
 def make_wrapper(nonces=(0, 1), blob=False):
@@ -114,7 +115,12 @@ def reconstruct(item, flag, cache, length):
     return result
 
 
+def check_response_size(payload):
+    assert len(payload) <= MAX_RESPONSE_BYTES, "response bytes"
+
+
 def check_response(request_id, requested, announcements, reply, flag=0, cache=None, manifests=None, verify=None):
+    check_response_size(rlp(reply))
     assert isinstance(reply, list) and len(reply) == 2 and isinstance(reply[1], list), "response fields"
     assert reply[0] == request_id, "response id"
     positions = {v: i for i, v in enumerate(requested)}
@@ -147,6 +153,7 @@ def manifest(item):
 
 
 def check_manifests(request_id, requested, announcements, reply):
+    check_response_size(rlp(reply))
     assert reply[0] == request_id, "response id"
     previous = -1
     positions = {v: i for i, v in enumerate(requested)}
@@ -265,8 +272,145 @@ def main():
     large = [items[0][0], items[0][1], bytes(2**20)]
     packed = wrappers_response(7, [rlp(large)] * 3)
     assert packed == rlp(reply_for(7, [large] * 2))
-    print(f"aggregate-only vectors passed; maximum announcement {len(rlp(maximum))} bytes")
+    check_followup_cases(items, announcements, requested)
+    check_proof_vectors()
+    print(f"aggregate-only vectors passed; maximum announcement {len(rlp(maximum))} bytes; "
+          "proof fixture encoding checked, cryptographic verification not run")
+
+
+def relay_eligible(admitted, pending, rejected, useful=True):
+    eligible = admitted + pending
+    return useful and eligible > 0 and eligible >= rejected
+
+
+def check_followup_cases(items, announcements, requested):
+    # Mandatory response bound, independent of the recommended packing target.
+    check_response_size(bytes(MAX_RESPONSE_BYTES))
+    expect_error("response bytes", check_response_size, bytes(MAX_RESPONSE_BYTES + 1))
+    # Duplicate hashes are malformed in both request message types.
+    for compact_flag in (0, 1):
+        expect_error("request duplicates", check_request, 9, requested[:1] * 2, compact_flag)
+    # A cache miss is retried with a NEW id; an old response must not satisfy it.
+    compact_reply = [7, [[requested[0], compact(items[0])]]]
+    assert check_response(7, requested, announcements, compact_reply, 1, {}) == requested[:1]
+    fresh_id = 8
+    check_request(fresh_id, requested[:1], 0)
+    check_response(fresh_id, requested[:1], announcements, reply_for(fresh_id, items[:1]))
+    expect_error("response id", check_response, fresh_id, requested[:1], announcements, reply_for(7, items[:1]))
+    for args, expected in [((1, 0, 1), True), ((1, 0, 2), False),
+                           ((0, 0, 1), False), ((0, 3, 0), True),
+                           ((0, 2, 2), True), ((0, 0, 0), False)]:
+        assert relay_eligible(*args) == expected
+    assert not relay_eligible(0, 3, 0, useful=False)
+    # Mapping sorts by MESSAGE then KEY; block_dependencies sorts full resolved
+    # tuples (verifier, KEY, message, gas, length). Pooled slots stay declared.
+    raw = transaction()
+    parts = pooled_parts(raw)
+    k1, k2, m1, m2 = [uint(i, 32) for i in (1, 2, 3, 4)]
+    a = [NATIVE, k1, m2, b"", b""]
+    b = [NATIVE, k2, m1, b"", b""]
+    parts[0][3] = [a, b, a]
+    parts[2] = [b"a", b"b", b"a"]
+    encoded = FRAME_TX_TYPE + rlp(parts)
+    assert pooled_parts(encoded)[2] == [b"a", b"b", b"a"]
+    assert dependencies(encoded) == [uint(0x10, 32) + m1 + k2, uint(0x10, 32) + m2 + k1]
+    block_deps = sorted(set(resolved_claim(c, parts[0]) for c in parts[0][3]))
+    assert [d[1:3] for d in block_deps] == [(k1, m2), (k2, m1)]
+    parts[0][3] = [[NATIVE, k1, b"", b"", b""]]
+    parts[2] = [b"a"]
+    encoded = FRAME_TX_TYPE + rlp(parts)
+    assert dependencies(encoded)[0][32:64] == h(FRAME_TX_TYPE + b"\x00" + rlp(parts[0]))
+    # Empty blob LIST is canonical; empty byte string is malformed.
+    blob_parts = pooled_parts(items[1][0][0])
+    blob_parts[3][0] = b""
+    expect_error("blob data elision", pooled_parts, FRAME_TX_TYPE + rlp(blob_parts))
+    # A manifest's byte comparison concerns its hash list only.
+    hashes = [transaction_hash(tx) for tx in items[0][0]]
+    fake = dict(announcements)
+    fake[requested[0]] = [len(rlp(hashes)), *announcements[requested[0]][1:]]
+    expect_error("manifest size", check_manifests, 9, requested[:1], fake, [9, [manifest(items[0])]])
+    # Shared eth/72 cells: type 6 uses the consensus hash, NOT wrapper hash.
+    txhash = transaction_hash(items[1][0][0])
+    mask = bytes([1]) + bytes(15)
+    cell_request = [10, [txhash], mask]
+    cell_response = [10, [txhash], [[bytes(2048)]], mask]
+    assert len(cell_request) == 3 and len(cell_response) == 4
+    assert cell_request[1] == cell_response[1] and txhash != requested[1]
+    # Model the provider gate separately from cryptographic cell verification.
+    is_provider = lambda payload_valid, is_blob, mask: payload_valid and is_blob and any(mask)
+    assert not is_provider(False, True, mask)
+    assert not is_provider(True, False, mask)
+    assert is_provider(True, True, mask)
+
+
+def import_proof_vectors(source):
+    """Adapt wire bytes only; leave the actual proof and its statement unchanged."""
+    import hashlib
+    from rlp import decode
+    raw = Path(source).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == "334dc79677b624951581fdae2cf02b1d38ee36948533f6b5f009e86810290643", "source fixture revision"
+    old = json.loads(raw)
+    valid = next(v for v in old["vectors"] if v["name"] == "mode1")
+    old_body = bytes.fromhex(valid["body"])
+    original = decode(old_body, strict=True)
+    deps, proof = original[2]
+    assert len(deps) == 1 and deps[0][:32] == uint(0x10, 32)
+    dep = deps[0]
+    txs = []
+    for nonce in (0, 1):
+        # Explicit message preserves the already-proven claim. These transaction
+        # envelopes test transport, not account authorization or execution.
+        claim = [NATIVE, dep[64:], dep[32:64], 0, 0]
+        body = [82880, nonce, bytes(20), [claim], [], [1, 1], []]
+        txs.append(FRAME_TX_TYPE + rlp([body, 0, [b""], []]))
+    item = [sorted(txs, key=transaction_hash), deps, proof]
+    bad = next(v for v in old["vectors"] if v["name"] == "mode1-corrupted-proof")
+    changed = bytearray(old_body)
+    changed[bad["mutation"]["offset"]] ^= bad["mutation"]["xor"]
+    bad_proof = decode(bytes(changed), strict=True)[2][1]
+    offsets = [i for i, (a, b) in enumerate(zip(proof, bad_proof)) if a != b]
+    assert len(offsets) == 1 and len(proof) == len(bad_proof)
+    data = {
+        "scope": "Genuine proof with regenerated no-mode-0 envelopes; not transaction-execution vectors.",
+        "verifier": old["verifier"],
+        "source": {"eips_commit": "5c8a72cbe47167bcd0f620a4b9deb8d9eb47bae4", "file_sha256": hashlib.sha256(raw).hexdigest(), "generator": old["generator"]},
+        "lean_sphincs_verifier_address": NATIVE.hex(),
+        "proof_sha256": hashlib.sha256(proof).hexdigest(),
+        "statement_triples": [d.hex() for d in deps],
+        "vectors": [
+            {"name": "aggregate", "outcome": "proof-valid", "body": rlp(item).hex(), "announcement_rlp": rlp(announce(item)).hex()},
+            {"name": "corrupted-proof", "outcome": "validation-failure", "of": "aggregate",
+             "proof_byte_offset": offsets[0], "xor": proof[offsets[0]] ^ bad_proof[offsets[0]],
+             "announcement_rlp": rlp(announce([item[0], deps, bad_proof])).hex()},
+        ],
+    }
+    Path(__file__).with_name("proof-vectors.json").write_text(json.dumps(data, indent=2) + "\n")
+
+
+def check_proof_vectors():
+    import hashlib
+    from rlp import decode
+    data = json.loads(Path(__file__).with_name("proof-vectors.json").read_text())
+    valid, mutated = data["vectors"]
+    item = decode(bytes.fromhex(valid["body"]), strict=True)
+    assert data["lean_sphincs_verifier_address"] == NATIVE.hex()
+    assert [d.hex() for d in item[1]] == data["statement_triples"]
+    assert hashlib.sha256(item[2]).hexdigest() == data["proof_sha256"]
+    check_shape(item)
+    assert rlp(announce(item)).hex() == valid["announcement_rlp"]
+    changed = bytearray(item[2])
+    changed[mutated["proof_byte_offset"]] ^= mutated["xor"]
+    bad = [item[0], item[1], bytes(changed)]
+    assert coverage(item) == coverage(bad)
+    assert rlp(announce(bad)).hex() == mutated["announcement_rlp"]
+    # Both objects pass transport matching. A client must run the pinned proof
+    # verifier to obtain the recorded proof outcomes; this script does not.
+    for value in (item, bad):
+        entry = announce(value)
+        check_response(11, [entry[1]], {entry[1]: entry}, reply_for(11, [value]))
 
 
 if __name__ == "__main__":
+    if "--import-proof-vectors" in sys.argv:
+        import_proof_vectors(sys.argv[sys.argv.index("--import-proof-vectors") + 1])
     main()
