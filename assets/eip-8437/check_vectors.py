@@ -223,7 +223,7 @@ def main():
     expect_error("wrapper length", reconstruct, compact(items[0]), 1, cache, len(rlp(compact(items[0]))))
     expect_error("wrapper length", reconstruct, items[0], 0, {}, MAX_WRAPPER_BYTES + 1)
     # Nonaggregatable witnesses and blob metadata remain bound to encoding identity.
-    for raw, field in ((transaction(), 2), (transaction(2, True), 3)):
+    for raw, field, item in ((transaction(), 2, items[0]), (transaction(2, True), 3, items[1])):
         parts = pooled_parts(normalize(raw))
         if field == 2:
             parts[2][2] = b"else"
@@ -232,6 +232,15 @@ def main():
         changed = FRAME_TX_TYPE + rlp(parts)
         assert transaction_hash(changed) == transaction_hash(raw)
         assert h(changed) != h(normalize(raw))
+        # A pooled encoding with the same consensus hash may not reconstruct
+        # this aggregate. Preserve exact encoding identity and retry in full.
+        local_cache = {h(tx): tx for tx in item[0]}
+        del local_cache[h(normalize(raw))]
+        local_cache[h(changed)] = changed
+        digest = h(rlp(item))
+        assert check_response(7, [digest], announcements,
+                              [7, [[digest, compact(item)]]], 1, local_cache) == [digest]
+        assert not check_response(8, [digest], announcements, reply_for(8, [item]))
     for mutation, reason in (("count", "witness count"), ("covered", "covered witness"), ("missing", "retained witness length")):
         item = deepcopy(items[0])
         parts = pooled_parts(item[0][0])

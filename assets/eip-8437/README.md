@@ -42,3 +42,9 @@ Producing a new proof requires the generator and backend identified in the file.
 The external suites still use the experimental `eth/76` capability name; they must select `eth/75` to test this draft. They are separate implementations, not dependencies of this checker. Their heads may change; the reviewed Layer 3 revision is `020f2a6b`. They must be updated to exercise the acceptance and recovery rules in this draft, including all-pending useful aggregates, current-head custom-verifier context, type-6 cell providers, compact retry IDs, and reorg recovery without raw witnesses.
 
 Layer 3 reports a four-node propagation run with scaled resource limits. That is useful evidence, but does not establish aggregate-only multi-hop propagation: ordinary pooled gossip was also available. An acceptance test should give the source a valid aggregate, withhold its omitted raw witnesses from the other nodes, and check admission and onward announcement across at least three hops. Repeat with all transactions already pending to exercise the relay threshold, and with an invalid aggregate to verify rejection. Mixed-version witness retention, blob sampling and an independent client remain separate integration checks.
+
+Client integration must also exercise arrival order and selective recovery:
+
+- Aggregate first: after full validation, avoid redundant pooled witness fetches unless needed for relay or local use. An unverified hint or manifest must not suppress pooled fetching or delay propagation.
+- Pooled first: still fetch a useful aggregate; resolve compact references from normalized pooled encodings, retrying in full when retained witnesses or blob metadata differ.
+- Pooled-only peer connects: retain and serve already-held witnesses within budgets, without requiring recovery of every aggregate-covered transaction. Selective recovery must never serve an incomplete pooled form.
