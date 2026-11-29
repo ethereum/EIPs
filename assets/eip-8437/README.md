@@ -1,12 +1,14 @@
-# EIP-8518 conformance assets
+# EIP-8437 conformance assets
 
 Run from the repository root with Python 3.9+, `pycryptodome` and `rlp`:
 
 ```sh
-python3 assets/eip-8518/check_vectors.py
+python3 assets/eip-8437/check_vectors.py
 ```
 
 `--write` regenerates the synthetic announcement and wrapper JSON files. The checker tests encoding, claim mapping, witness positions, hints, request matching, compact retries, manifest bounds and relay-policy examples. It does **not** execute transactions, verify STARKs or KZG proofs, or run a client network. The synthetic transaction bodies are not execution-valid fixtures.
+
+Response packing uses the 2 MiB soft target; a response exceeding that target is not inherently malformed. A regression case accepts a response above 4 MiB whose individual wrappers remain bounded. Client integration must separately enforce the inherited `eth` and RLPx message-size limits, including before decompression.
 
 ## Core inputs
 
@@ -23,7 +25,7 @@ The proof and its dependency set are preserved from [the proof fixtures at 5c8a7
 To reproduce the envelope conversion, save that pinned source file locally and run:
 
 ```sh
-python3 assets/eip-8518/check_vectors.py --import-proof-vectors /path/to/source-proof-vectors.json
+python3 assets/eip-8437/check_vectors.py --import-proof-vectors /path/to/source-proof-vectors.json
 ```
 
 Producing a new proof requires the generator and backend identified in the file. Re-encoding a wrapper does not regenerate its proof. Cryptographic verification requires the pinned Linux backend and was not run by the Python checker.
@@ -37,6 +39,6 @@ Producing a new proof requires the generator and backend identified in the file.
 | Core and client integration | [Nethermind Layer 2](https://github.com/NethermindEth/nethermind/pull/16463), [Layer 3](https://github.com/NethermindEth/nethermind/pull/16469) | Claim resolution, builder proofs, pool, relay, cells and reorg tests |
 | Peer conformance | [eth/74 suite](https://github.com/Marchhill/go-ethereum/pull/1), [eth/76 suite](https://github.com/Marchhill/go-ethereum/pull/2) | `devp2p rlpx eth76-test`; the eth/76 suite at `9dca298b` uses stand-in proofs for negative transport cases |
 
-The external suites are separate implementations, not dependencies of this checker. Their heads may change; the reviewed Layer 3 revision is `020f2a6b`. They must be updated to exercise the acceptance and recovery rules in this draft, including all-pending useful aggregates, current-head custom-verifier context, type-6 cell providers, compact retry IDs, and reorg recovery without raw witnesses.
+The external suites still use the experimental `eth/76` capability name; they must select `eth/75` to test this draft. They are separate implementations, not dependencies of this checker. Their heads may change; the reviewed Layer 3 revision is `020f2a6b`. They must be updated to exercise the acceptance and recovery rules in this draft, including all-pending useful aggregates, current-head custom-verifier context, type-6 cell providers, compact retry IDs, and reorg recovery without raw witnesses.
 
 Layer 3 reports a four-node propagation run with scaled resource limits. That is useful evidence, but does not establish aggregate-only multi-hop propagation: ordinary pooled gossip was also available. An acceptance test should give the source a valid aggregate, withhold its omitted raw witnesses from the other nodes, and check admission and onward announcement across at least three hops. Repeat with all transactions already pending to exercise the relay threshold, and with an invalid aggregate to verify rejection. Mixed-version witness retention, blob sampling and an independent client remain separate integration checks.

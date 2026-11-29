@@ -1,4 +1,4 @@
-"""Synthetic encoding helpers for EIP-8518 vectors; no execution or proof checks."""
+"""Synthetic encoding helpers for EIP-8437 vectors; no execution or proof checks."""
 from hashlib import sha256
 from Crypto.Hash import keccak
 from rlp import decode
