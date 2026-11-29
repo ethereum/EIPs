@@ -12,7 +12,7 @@ Response packing uses the 2 MiB soft target; a response exceeding that target is
 
 ## Core inputs
 
-The pooled form and claim resolution follow [the segregated-claims draft at ed7da311](https://github.com/kevaundray/EIPs/blob/ed7da311a1177a757f0d8a0c5a85a77231c967b7/EIPS/eip-8141.md). The leanSPHINCS verifier address and message/key mapping are pinned to [Nethermind's Layer 2 at 1a03e116](https://github.com/NethermindEth/nethermind/blob/1a03e1165716b93a082d3f761713783deb6bcbc1/src/Nethermind/Nethermind.Core/AggregatedDependency.cs). These fixtures do not assign a protocol address or activate the core proposal.
+The pooled form and claim resolution follow [the segregated-claims draft at ed7da311](https://github.com/kevaundray/EIPs/blob/ed7da311a1177a757f0d8a0c5a85a77231c967b7/EIPS/eip-8141.md). The leanSPHINCS verifier address and message/key mapping are pinned to [Nethermind's Layer 2 at 1a03e116](https://github.com/NethermindEth/nethermind/blob/1a03e1165716b93a082d3f761713783deb6bcbc1/src/Nethermind/Nethermind.Core/AggregatedDependency.cs). This is one core fixture, not a transport restriction on aggregatable verifiers; production mappings follow the active core rules. These fixtures do not assign a protocol address or activate the core proposal.
 
 The wire dependency hint is always Keccak-256 of the encoded triples. The circuit digest follows the pinned verifier's definition. The two definitions may produce equal bytes in a prototype; implementations must not assume that equivalence across verifier changes.
 
@@ -48,3 +48,4 @@ Client integration must also exercise arrival order and selective recovery:
 - Aggregate first: after full validation, avoid redundant pooled witness fetches unless needed for relay or local use. An unverified hint or manifest must not suppress pooled fetching or delay propagation.
 - Pooled first: still fetch a useful aggregate; resolve compact references from normalized pooled encodings, retrying in full when retained witnesses or blob metadata differ.
 - Pooled-only peer connects: retain and serve already-held witnesses within budgets, without requiring recovery of every aggregate-covered transaction. Selective recovery must never serve an incomplete pooled form.
+- Reorg recovery: reuse an orphaned block aggregate only under current verification rules, checking transaction validity and retained witnesses under the new head. Relaying a subset requires an exact-union proof and a bounded wrapper; local coverage does not waive those requirements.

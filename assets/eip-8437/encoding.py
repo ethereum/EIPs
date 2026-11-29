@@ -80,7 +80,8 @@ def transaction_hash(encoded):
     return h(FRAME_TX_TYPE + rlp(pooled_parts(encoded)[0]))
 
 def aggregatable(claim):
-    # Only the leanSPHINCS protocol verifier maps to an aggregate dependency.
+    # This pinned core fixture aggregates leanSPHINCS only; transport does not
+    # select the set of aggregatable verifiers.
     return claim[0] == NATIVE
 
 def resolved_claim(claim, body):
