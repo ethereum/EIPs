@@ -4,16 +4,16 @@ use std::{fs, path::Path};
 
 use eip8425::{journal, verify, PROOF_BYTES, REQUEST_BYTES};
 
-fn example_request() -> [u8; REQUEST_BYTES] {
+fn bip32_request() -> [u8; REQUEST_BYTES] {
     let mut request = [0; REQUEST_BYTES];
     hex::decode_to_slice(
         concat!(
             "0000000000000000000000000000000000000000000000000000000000000001", // chain ID
-            "9858effd232b4033e47d90003d41ec34ecaeda94",                         // account
+            "29379f45f515c494483298225d1b347f73d1babf",                         // account
             "0000000000000000",                                                 // nonce
             "1111111111111111111111111111111111111111",                         // source
             "bc36789e7a1e281436464229828f817d6612f7b477d66591ff96a9e064bcc98a", // code hash
-            "7569b0d2192c429516d9c6a701322c51a72c3f6e8e5c296d0cdc86a85f239fd4", // tag
+            "a34052ff5d058c8e2a6bb8f638641423bdbff31fb29b2877f9d544abe75ce5b4", // tag
         ),
         &mut request,
     )
@@ -23,24 +23,24 @@ fn example_request() -> [u8; REQUEST_BYTES] {
 
 #[test]
 fn public_seed_journal() {
-    let output = journal(&example_request());
+    let output = journal(&bip32_request());
     assert_eq!(
         hex::encode(&output[..20]),
-        "9858effd232b4033e47d90003d41ec34ecaeda94"
+        "29379f45f515c494483298225d1b347f73d1babf"
     );
     assert_eq!(
         hex::encode(&output[20..52]),
-        "7569b0d2192c429516d9c6a701322c51a72c3f6e8e5c296d0cdc86a85f239fd4"
+        "a34052ff5d058c8e2a6bb8f638641423bdbff31fb29b2877f9d544abe75ce5b4"
     );
     assert_eq!(
         hex::encode(&output[52..]),
-        "252419d58526576f175dce2f379c279d357d335871beb2a2c29f9a46fedb32d8"
+        "f16c3a4aca62304b9e922848a695fbbb4433020c161d5d7e18ce966da916c9ad"
     );
 }
 
 #[test]
 fn rejects_malformed_lengths() {
-    let request = example_request();
+    let request = bip32_request();
     for len in [0, PROOF_BYTES - 4, PROOF_BYTES - 1, PROOF_BYTES + 4] {
         assert_eq!(
             verify(&request, &vec![0; len]).unwrap_err().to_string(),
@@ -51,12 +51,15 @@ fn rejects_malformed_lengths() {
 
 #[test]
 #[ignore = "run python3 generate_vector.py in assets/eip-8425 first"]
-fn generated_seed_proof() {
+fn generated_bip32_proof() {
     // Cargo runs integration tests from the host crate's directory.
     let vectors = Path::new("../vectors");
-    let request = example_request();
-    assert_eq!(fs::read(vectors.join("request.bin")).unwrap(), request);
-    let proof = fs::read(vectors.join("proof.bin")).unwrap();
+    let request = bip32_request();
+    assert_eq!(
+        fs::read(vectors.join("bip32-vector-1-request.bin")).unwrap(),
+        request
+    );
+    let proof = fs::read(vectors.join("bip32-vector-1-proof.bin")).unwrap();
     verify(&request, &proof).unwrap();
 
     for offset in [0, 32, 52, 60, 80, 112] {

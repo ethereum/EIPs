@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: CC0-1.0
 
+#[path = "../../guest/src/witness.rs"]
+mod witness;
+
 use anyhow::{bail, ensure, Context, Result};
 use eip8425::{journal, verify, IMAGE_ID, PROOF_BYTES, REQUEST_BYTES};
 use hex::FromHex;
@@ -20,11 +23,8 @@ fn read_up_to_sentinel(mut input: impl Read, limit: usize) -> Result<Vec<u8>> {
 }
 
 fn prove(elf_path: &str, request_path: &str, proof_path: &str) -> Result<()> {
-    let witness = read_up_to_sentinel(io::stdin().lock(), 168)?;
-    ensure!(
-        witness.len() == 168,
-        "expected a 168-byte private witness on stdin"
-    );
+    let witness = read_up_to_sentinel(io::stdin().lock(), witness::MAX_BYTES)?;
+    let (_, _, context) = witness::decode(&witness).context("invalid BIP-32 witness on stdin")?;
     let elf = fs::read(elf_path)?;
     let image: Digest = Digest::from_hex(IMAGE_ID.trim())?;
     ensure!(compute_image_id(&elf)? == image, "incorrect guest image");
@@ -37,9 +37,9 @@ fn prove(elf_path: &str, request_path: &str, proof_path: &str) -> Result<()> {
     ensure!(output.len() == 84, "unexpected public journal");
     let seal = result.receipt.inner.succinct()?.get_seal_bytes();
     let mut request = [0u8; REQUEST_BYTES];
-    request[..32].copy_from_slice(&witness[76..108]); // chain
+    request[..32].copy_from_slice(&context[..32]); // chain
     request[32..52].copy_from_slice(&output[..20]); // derived account
-    request[52..112].copy_from_slice(&witness[108..]); // nonce, source, code hash
+    request[52..112].copy_from_slice(&context[32..]); // nonce, source, code hash
     request[112..].copy_from_slice(&output[20..52]); // authorization tag
     ensure!(
         journal(&request).as_slice() == output,
@@ -87,5 +87,36 @@ fn main() -> Result<ExitCode> {
         }
         [mode, request, proof] if mode == "verify" => verify_files(request, proof),
         _ => bail!("usage: eip8425 image-id ELF | prove ELF REQUEST_OUT PROOF_OUT < WITNESS | verify REQUEST PROOF"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::witness;
+
+    #[test]
+    fn witness_lengths_are_exact() {
+        let mut input = vec![16, 0];
+        input.extend([0; 16 + 92]);
+        let (seed, path, _) = witness::decode(&input).unwrap();
+        assert_eq!(seed.len(), 16);
+        assert!(path.is_empty());
+        assert!(witness::decode(&input[..input.len() - 1]).is_none());
+        input.push(0);
+        assert!(witness::decode(&input).is_none());
+        input.pop();
+        input[1] = 1;
+        assert!(witness::decode(&input).is_none());
+        for len in [0, 15, 65] {
+            let mut invalid = vec![len, 0];
+            invalid.resize(2 + usize::from(len) + 92, 0);
+            assert!(witness::decode(&invalid).is_none());
+        }
+
+        let mut longest = vec![0; witness::MAX_BYTES];
+        longest[..2].copy_from_slice(&[64, 255]);
+        assert_eq!(witness::decode(&longest).unwrap().1.len(), 255);
+        longest.push(0);
+        assert!(witness::decode(&longest).is_none());
     }
 }
