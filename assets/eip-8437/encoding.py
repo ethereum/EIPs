@@ -1,4 +1,9 @@
-"""Synthetic encoding helpers for EIP-8437 vectors; no execution or proof checks."""
+"""Pinned core fixture for EIP-8437 wire tests, not a core format specification.
+
+transaction_hash() supplies this fixture's stable tx-id; normalize() supplies
+its complete-to-aggregate conversion. See README.md for the pinned proposal.
+No execution or proof checks are performed here.
+"""
 from hashlib import sha256
 from Crypto.Hash import keccak
 from rlp import decode

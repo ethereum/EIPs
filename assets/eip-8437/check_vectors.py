@@ -2,7 +2,8 @@
 """Aggregate-only wire checks, not core execution or proof verification.
 
 Requires pycryptodome and rlp. --write refreshes the checked-in encoding vectors.
-The native verifier address is pinned in README.md, not assigned by these tests.
+Core encoding, identifiers and the native verifier address use the fixture pinned
+in README.md. These tests do not implement PROOF-frame aggregate encodings.
 """
 import json
 import sys

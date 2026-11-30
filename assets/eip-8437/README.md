@@ -6,13 +6,15 @@ Run from the repository root with Python 3.9+, `pycryptodome` and `rlp`:
 python3 assets/eip-8437/check_vectors.py
 ```
 
-`--write` regenerates the synthetic announcement and wrapper JSON files. The checker tests encoding, claim mapping, witness positions, hints, request matching, compact retries, manifest bounds and relay-policy examples. It does **not** execute transactions, verify STARKs or KZG proofs, or run a client network. The synthetic transaction bodies are not execution-valid fixtures.
+`--write` regenerates the synthetic announcement and wrapper JSON files. The checker tests encoding, the pinned fixture's claim mapping and witness positions, hints, request matching, compact retries, manifest bounds and relay-policy examples. It does **not** execute transactions, verify STARKs or KZG proofs, or run a client network. The synthetic transaction bodies are not execution-valid fixtures.
 
 Response packing uses the 2 MiB soft target; a response exceeding that target is not inherently malformed. A regression case accepts a response above 4 MiB whose individual wrappers remain bounded. Client integration must separately enforce the inherited `eth` and RLPx message-size limits, including before decompression.
 
 ## Core inputs
 
-The pooled form and claim resolution follow [the segregated-claims draft at ed7da311](https://github.com/kevaundray/EIPs/blob/ed7da311a1177a757f0d8a0c5a85a77231c967b7/EIPS/eip-8141.md). The leanSPHINCS verifier address and message/key mapping are pinned to [Nethermind's Layer 2 at 1a03e116](https://github.com/NethermindEth/nethermind/blob/1a03e1165716b93a082d3f761713783deb6bcbc1/src/Nethermind/Nethermind.Core/AggregatedDependency.cs). This is one core fixture, not a transport restriction on aggregatable verifiers; production mappings follow the active core rules. These fixtures do not assign a protocol address or activate the core proposal.
+The pooled form and claim resolution follow [kevaundray/EIPs#7 at ed7da311](https://github.com/kevaundray/EIPs/blob/ed7da311a1177a757f0d8a0c5a85a77231c967b7/EIPS/eip-8141.md). The leanSPHINCS verifier address and message/key mapping are pinned to [Nethermind's Layer 2 at 1a03e116](https://github.com/NethermindEth/nethermind/blob/1a03e1165716b93a082d3f761713783deb6bcbc1/src/Nethermind/Nethermind.Core/AggregatedDependency.cs). This is one core fixture, not a transport restriction on encodings or aggregatable verifiers. In this fixture, `transaction_hash()` is the stable `tx-id`, and `normalize()` converts a complete form to aggregate form. These fixtures do not assign a protocol address or activate the core proposal.
+
+The fixtures do **not** validate [ethereum/EIPs#12714](https://github.com/ethereum/EIPs/pull/12714). Its PROOF-frame proposal at `9c7074e0` leaves aggregate encoding to a later EIP and hashes proof bytes into transaction identity. Activation needs core-defined aggregate encodings, stable identifiers and lookup-hash correspondence before replacement fixtures can be produced. A signature hash alone is insufficient when uncommitted proof bytes remain readable by execution. The core integration suite must test retained readable proofs, committed proofs, proof lengths and limits, and matching complete and aggregate forms without changing ordinary retrieval hashes.
 
 The wire dependency hint is always Keccak-256 of the encoded triples. The circuit digest follows the pinned verifier's definition. The two definitions may produce equal bytes in a prototype; implementations must not assume that equivalence across verifier changes.
 
@@ -45,7 +47,7 @@ Layer 3 reports a four-node propagation run with scaled resource limits. That is
 
 Client integration must also exercise arrival order and selective recovery:
 
-- Aggregate first: after full validation, avoid redundant pooled witness fetches unless needed for relay or local use. An unverified hint or manifest must not suppress pooled fetching or delay propagation.
-- Pooled first: still fetch a useful aggregate; resolve compact references from normalized pooled encodings, retrying in full when retained witnesses or blob metadata differ.
-- Pooled-only peer connects: retain and serve already-held witnesses within budgets, without requiring recovery of every aggregate-covered transaction. Selective recovery must never serve an incomplete pooled form.
+- Aggregate first: after full validation and checked correspondence to the ordinary lookup hash, avoid redundant proof fetches unless needed for relay or local use. An unverified hint or manifest must not suppress ordinary fetching or delay propagation.
+- Complete form first: still fetch a useful aggregate; resolve compact references from core-normalized encodings, retrying in full when retained proofs or blob metadata differ.
+- Peer without aggregate support connects: retain and serve already-held proofs within budgets, without requiring recovery of every aggregate-covered transaction. Selective recovery must never serve an incomplete form through ordinary transaction gossip.
 - Reorg recovery: reuse an orphaned block aggregate only under current verification rules, checking transaction validity and retained witnesses under the new head. Relaying a subset requires an exact-union proof and a bounded wrapper; local coverage does not waive those requirements.
