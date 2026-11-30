@@ -1,10 +1,11 @@
 """Pinned core fixture for EIP-8437 wire tests, not a core format specification.
 
-transaction_hash() supplies this fixture's stable tx-id; normalize() supplies
+transaction_id() supplies this fixture's stable tx-id; normalize() supplies
 its complete-to-aggregate conversion. See README.md for the pinned proposal.
 No execution or proof checks are performed here.
 """
 from hashlib import sha256
+from copy import deepcopy
 from Crypto.Hash import keccak
 from rlp import decode
 
@@ -12,6 +13,10 @@ SOFT_RESPONSE_LIMIT = 2**21
 FRAME_TX_TYPE = b"\x06"
 CELLS_PER_EXT_BLOB = 128
 SYNTHETIC_FRAME_GAS = 100000
+PROOF = 4
+PROOF_COMMIT_FLAG = 8
+PROOF_READ_FLAG = 16
+NATIVE_PROOF_BYTES = 7740
 
 def h(data):
     return keccak.new(digest_bits=256, data=data).digest()
@@ -48,68 +53,103 @@ NATIVE = bytes.fromhex("00" * 18 + "81a3")
 CUSTOM = bytes.fromhex("22" * 20)
 
 def transaction_body(nonce, commitments=()):
-    native = [NATIVE, h(b"key"), h(b"message" + uint(nonce, 4)), 0, 0]
-    custom = [CUSTOM, h(b"other key"), h(b"other message"), 10000, 4]
-    return [1, nonce, bytes(20), [native, native, custom], [], [1, 1],
+    native = [PROOF, 0, NATIVE, [13200, 0], 0,
+              h(b"key") + h(b"message" + uint(nonce, 4)) + pattern(NATIVE_PROOF_BYTES)]
+    custom = [PROOF, 0, CUSTOM, [10000, 0], 0,
+              h(b"other key") + h(b"other message") + b"test"]
+    return [1, nonce, bytes(20), [native, deepcopy(native), custom], [1, 1],
             [versioned_hash(c) for c in commitments]]
 
 def transaction(nonce=0, blob=False):
     commitments = [bytes([1]) * 48] if blob else []
     sidecar = [[], commitments, [bytes(48)] * CELLS_PER_EXT_BLOB] if blob else []
-    return FRAME_TX_TYPE + rlp([transaction_body(nonce, commitments), 0,
-                              [b"signature" * 8, b"signature" * 8, b"test"], sidecar])
+    return encode_transaction(transaction_body(nonce, commitments), sidecar)
 
-def pooled_parts(encoded):
+def encode_transaction(body, sidecar):
+    return FRAME_TX_TYPE + rlp([body, 1, *sidecar] if sidecar else body)
+
+def transaction_parts(encoded):
     assert isinstance(encoded, bytes) and encoded[:1] == FRAME_TX_TYPE, "transaction envelope"
     parts = decode(encoded[1:], strict=True)
-    assert isinstance(parts, list) and len(parts) == 4, "pooled fields"
-    body, version, witnesses, sidecar = parts
-    assert isinstance(body, list) and len(body) == 7, "transaction body"
-    assert version == b"", "pooled version"
-    assert isinstance(witnesses, list) and len(witnesses) == len(body[3]), "witness count"
-    assert all(isinstance(w, bytes) for w in witnesses), "witness encoding"
-    if body[6]:
+    assert isinstance(parts, list), "transaction body"
+    if len(parts) == 5:
+        body, version, *sidecar = parts
+        assert version == b"\x01", "pooled version"
+        assert isinstance(body, list) and len(body) == 6 and body[5], "blob transaction body"
+    else:
+        body, sidecar = parts, []
+        assert len(body) == 6 and body[5] == [], "transaction body"
+    if body[5]:
         assert isinstance(sidecar, list) and len(sidecar) == 3, "blob sidecar"
         blobs, commitments, proofs = sidecar
         assert blobs == [], "blob data elision"
-        assert len(commitments) == len(body[6]), "commitment count"
+        assert len(commitments) == len(body[5]), "commitment count"
         assert all(isinstance(c, bytes) and len(c) == 48 for c in commitments), "commitment encoding"
-        assert [versioned_hash(c) for c in commitments] == body[6], "commitment hash"
+        assert [versioned_hash(c) for c in commitments] == body[5], "commitment hash"
         assert len(proofs) == len(commitments) * CELLS_PER_EXT_BLOB, "cell proof count"
         assert all(isinstance(p, bytes) and len(p) == 48 for p in proofs), "cell proof encoding"
-    else:
-        assert sidecar == [], "unexpected sidecar"
-    return parts
+    return body, sidecar
 
-def transaction_hash(encoded):
-    return h(FRAME_TX_TYPE + rlp(pooled_parts(encoded)[0]))
+def transaction_id(encoded):
+    return h(FRAME_TX_TYPE + rlp(transaction_parts(normalize(encoded))[0]))
 
-def aggregatable(claim):
-    # This pinned core fixture aggregates leanSPHINCS only; transport does not
-    # select the set of aggregatable verifiers.
-    return claim[0] == NATIVE
+def aggregatable(frame):
+    return (int.from_bytes(frame[0], "big") == PROOF and frame[2] == NATIVE
+            and not int.from_bytes(frame[1], "big") & (PROOF_COMMIT_FLAG | PROOF_READ_FLAG))
 
-def resolved_claim(claim, body):
-    verifier, key, message, gas, witness_len = claim
-    assert len(key) in (0, 20, 32), "claim key length"
-    key = (body[2] if key == b"" else key).rjust(32, b"\x00")
-    message = message or h(FRAME_TX_TYPE + b"\x00" + rlp(body))
-    assert len(message) == 32, "claim message length"
-    # Fixed native gas/length are fork parameters; this helper's sorting tests
-    # need only the verifier/key/message because their values are constant.
-    return verifier, key, message, gas, witness_len
+def elided_data(frame):
+    data = frame[5]
+    if isinstance(data, list):
+        return data
+    claim, proof = data[:64], data[64:]
+    elided = [claim, len(proof)]
+    if int.from_bytes(frame[1], "big") & PROOF_COMMIT_FLAG:
+        elided.append(h(proof))
+    return elided
+
+def signature_hash(body):
+    body = deepcopy(body)
+    for frame in body[3]:
+        if int.from_bytes(frame[0], "big") == PROOF:
+            frame[5] = elided_data(frame)
+    return h(FRAME_TX_TYPE + rlp(body))
+
+def resolved_claim(frame, body):
+    data = frame[5][0] if isinstance(frame[5], list) else frame[5][:64]
+    assert len(data) == 64, "claim encoding"
+    key, message = data[:32], data[32:]
+    assert key != bytes(32), "claim key"
+    message = signature_hash(body) if message == bytes(32) else message
+    return frame[2], key, message
 
 
 def dependencies(encoded):
-    body = pooled_parts(encoded)[0]
-    resolved = [resolved_claim(c, body) for c in body[3] if aggregatable(c)]
-    return sorted(set(uint(0x10, 32) + msg + key for _, key, msg, _, _ in resolved))
+    body = transaction_parts(encoded)[0]
+    resolved = [resolved_claim(f, body) for f in body[3] if aggregatable(f)]
+    return sorted(set(uint(0x10, 32) + msg + key for _, key, msg in resolved))
 
 
 def normalize(encoded):
-    body, version, witnesses, sidecar = pooled_parts(encoded)
-    return FRAME_TX_TYPE + rlp([body, version,
-        [b"" if aggregatable(c) else w for c, w in zip(body[3], witnesses)], sidecar])
+    body, sidecar = transaction_parts(encoded)
+    for frame in body[3]:
+        if aggregatable(frame):
+            frame[5] = elided_data(frame)
+    return encode_transaction(body, sidecar)
+
+def validate_aggregate_transaction(encoded):
+    body, _ = transaction_parts(encoded)
+    for frame in body[3]:
+        assert isinstance(frame, list) and len(frame) == 6, "frame encoding"
+        data = frame[5]
+        if aggregatable(frame):
+            assert isinstance(data, list) and len(data) == 2, "stripped proof encoding"
+            assert isinstance(data[0], bytes) and len(data[0]) == 64, "claim encoding"
+            assert isinstance(data[1], bytes) and (not data[1] or data[1][0] != 0), "proof length encoding"
+            assert int.from_bytes(data[1], "big") == NATIVE_PROOF_BYTES, "native proof length"
+        else:
+            assert isinstance(data, bytes), "nonaggregatable stripped frame"
+        if int.from_bytes(frame[0], "big") == PROOF:
+            resolved_claim(frame, body)
 
 def reply_for(request_id, wrappers):
     return [request_id, [[h(rlp(item)), item] for item in wrappers]]

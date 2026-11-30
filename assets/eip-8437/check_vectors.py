@@ -2,31 +2,35 @@
 """Aggregate-only wire checks, not core execution or proof verification.
 
 Requires pycryptodome and rlp. --write refreshes the checked-in encoding vectors.
-Core encoding, identifiers and the native verifier address use the fixture pinned
-in README.md. These tests do not implement PROOF-frame aggregate encodings.
+Core encoding, identifiers and the native verifier address use the proof-frame
+fixture pinned in README.md; this is not a transaction-execution suite.
 """
 import json
 import sys
 from copy import deepcopy
 from pathlib import Path
-from encoding import (h, rlp, uint, transaction, pooled_parts, transaction_hash,
-                      dependencies, aggregatable, normalize, FRAME_TX_TYPE, NATIVE, resolved_claim,
-                      reply_for, wrappers_response, expect_error)
+from encoding import (h, rlp, uint, transaction, transaction_parts, transaction_id,
+                      encode_transaction, dependencies, normalize, FRAME_TX_TYPE, NATIVE,
+                      signature_hash, validate_aggregate_transaction, NATIVE_PROOF_BYTES,
+                      PROOF_COMMIT_FLAG, PROOF_READ_FLAG, reply_for, wrappers_response, expect_error)
 
 MAX_WRAPPER_BYTES = 2**21
 MAX_ANNOUNCEMENTS = 64
 MAX_ANNOUNCEMENT_BYTES = 6723
 MAX_REQUESTS = 32
+MAX_DEPENDENCY_PROOF_BYTES = 2**20
+# Sample circuit capacity for boundary tests; activation must fix the actual value.
+FIXTURE_MAX_AGGREGATED_DEPS = 256
 
 
 def make_wrapper(nonces=(0, 1), blob=False):
-    txs = sorted([normalize(transaction(n, blob)) for n in nonces], key=transaction_hash)
+    txs = sorted([normalize(transaction(n, blob)) for n in nonces], key=transaction_id)
     deps = sorted(set(d for tx in txs for d in dependencies(tx)))
     return [txs, deps, b"synthetic aggregate proof"]
 
 
 def coverage(item):
-    return h(b"".join(item[1])), h(b"".join(transaction_hash(tx) for tx in item[0]))
+    return h(b"".join(item[1])), h(b"".join(transaction_id(tx) for tx in item[0]))
 
 
 def announce(item):
@@ -64,18 +68,15 @@ def check_shape(item):
     assert isinstance(deps, list) and deps, "wrapper dependencies"
     assert all(isinstance(d, bytes) and len(d) == 96 for d in deps), "dependency encoding"
     assert deps == sorted(set(deps)), "dependency order"
+    assert len(deps) <= FIXTURE_MAX_AGGREGATED_DEPS, "aggregate capacity"
     assert isinstance(proof, bytes) and proof, "aggregate proof"
-    hashes = [transaction_hash(tx) for tx in txs]
+    assert len(proof) <= MAX_DEPENDENCY_PROOF_BYTES, "proof size"
+    hashes = [transaction_id(tx) for tx in txs]
     assert hashes == sorted(set(hashes)), "transaction order"
     expected = set()
     for tx in txs:
-        body, _, witnesses, _ = pooled_parts(tx)
+        validate_aggregate_transaction(tx)
         assert dependencies(tx), "uncovered transaction"
-        for claim, witness in zip(body[3], witnesses):
-            if aggregatable(claim):
-                assert witness == b"", "covered witness"
-            else:
-                assert len(witness) == int.from_bytes(claim[4], "big"), "retained witness length"
         expected.update(dependencies(tx))
     assert deps == sorted(expected), "dependency union"
     assert len(rlp(item)) <= MAX_WRAPPER_BYTES, "wrapper size"
@@ -115,7 +116,7 @@ def reconstruct(item, flag, cache, length):
     return result
 
 
-def check_response(request_id, requested, announcements, reply, flag=0, cache=None, manifests=None, verify=None):
+def check_response(request_id, requested, announcements, reply, flag=0, cache=None, manifests=None, verify=None, verify_retained=None):
     assert isinstance(reply, list) and len(reply) == 2 and isinstance(reply[1], list), "response fields"
     assert reply[0] == request_id, "response id"
     positions = {v: i for i, v in enumerate(requested)}
@@ -137,14 +138,16 @@ def check_response(request_id, requested, announcements, reply, flag=0, cache=No
         check_shape(item)
         assert coverage(item) == (deps_hash, txs_hash), "coverage hint"
         if manifests and digest in manifests:
-            assert manifests[digest] == [transaction_hash(tx) for tx in item[0]], "manifest mismatch"
+            assert manifests[digest] == [transaction_id(tx) for tx in item[0]], "manifest mismatch"
+        if verify_retained:
+            assert verify_retained(item), "retained proof verification"
         if verify:
             assert verify(item), "proof verification"
     return missing
 
 
 def manifest(item):
-    return [h(rlp(item)), [transaction_hash(tx) for tx in item[0]]]
+    return [h(rlp(item)), [transaction_id(tx) for tx in item[0]]]
 
 
 def check_manifests(request_id, requested, announcements, reply):
@@ -204,15 +207,17 @@ def main():
     expect_error("response order", check_response, 7, requested, announcements, reply_for(7, items[:1] * 2))
     expect_error("response id", check_response, 7, requested, announcements, reply_for(8, items))
     expect_error("response hash", check_response, 7, requested, announcements, [7, [[bytes(32), items[0]]]])
-    # Consensus hash stays fixed while raw witnesses are normalized away.
+    # tx-id and signature hash survive stripping, unlike the raw envelope hash.
     raw = transaction()
     normal = normalize(raw)
-    assert transaction_hash(raw) == transaction_hash(normal)
-    parts = pooled_parts(raw)
-    parts[2][0] = b"a different native signature"
-    assert normalize(FRAME_TX_TYPE + rlp(parts)) == normal
-    assert len(dependencies(normal)) == 1  # Repeated claim, two witness positions.
-    assert pooled_parts(normal)[2] == [b"", b"", b"test"]
+    assert transaction_id(raw) == transaction_id(normal)
+    assert h(raw) != h(normal)
+    assert signature_hash(transaction_parts(raw)[0]) == signature_hash(transaction_parts(normal)[0])
+    body, sidecar = transaction_parts(raw)
+    body[3][0][5] = body[3][0][5][:64] + b"x" * NATIVE_PROOF_BYTES
+    assert normalize(encode_transaction(body, sidecar)) == normal
+    assert len(dependencies(normal)) == 1  # Repeated claim, two stripped frames.
+    assert isinstance(transaction_parts(normal)[0][3][0][5], list)
     # All references can be resolved from independently received pooled transactions.
     cache = {h(normalize(transaction(n))): normalize(transaction(n)) for n in (0, 1)}
     wire = [7, [[requested[0], compact(items[0])]]]
@@ -223,18 +228,17 @@ def main():
     expect_error("encoding hash", check_response, 7, requested, announcements, wire, 1, wrong_cache)
     expect_error("wrapper length", reconstruct, compact(items[0]), 1, cache, len(rlp(compact(items[0]))))
     expect_error("wrapper length", reconstruct, items[0], 0, {}, MAX_WRAPPER_BYTES + 1)
-    # Nonaggregatable witnesses and blob metadata remain bound to encoding identity.
-    for raw, field, item in ((transaction(), 2, items[0]), (transaction(2, True), 3, items[1])):
-        parts = pooled_parts(normalize(raw))
-        if field == 2:
-            parts[2][2] = b"else"
+    # Nonaggregatable proofs bind tx-id; cell-proof variants only bind wire identity.
+    for raw, field, item in ((transaction(), "retained", items[0]), (transaction(2, True), "blob", items[1])):
+        body, sidecar = transaction_parts(normalize(raw))
+        if field == "retained":
+            body[3][2][5] = body[3][2][5][:64] + b"else"
         else:
-            parts[3][2][0] = bytes([1]) * 48
-        changed = FRAME_TX_TYPE + rlp(parts)
-        assert transaction_hash(changed) == transaction_hash(raw)
+            sidecar[2][0] = bytes([1]) * 48
+        changed = encode_transaction(body, sidecar)
+        assert (transaction_id(changed) == transaction_id(raw)) == (field == "blob")
         assert h(changed) != h(normalize(raw))
-        # A pooled encoding with the same consensus hash may not reconstruct
-        # this aggregate. Preserve exact encoding identity and retry in full.
+        # Compact reconstruction uses exact bytes, not pool equivalence.
         local_cache = {h(tx): tx for tx in item[0]}
         del local_cache[h(normalize(raw))]
         local_cache[h(changed)] = changed
@@ -242,16 +246,17 @@ def main():
         assert check_response(7, [digest], announcements,
                               [7, [[digest, compact(item)]]], 1, local_cache) == [digest]
         assert not check_response(8, [digest], announcements, reply_for(8, [item]))
-    for mutation, reason in (("count", "witness count"), ("covered", "covered witness"), ("missing", "retained witness length")):
+    for mutation, reason in (("count", "stripped proof encoding"), ("covered", "stripped proof encoding"), ("missing", "nonaggregatable stripped frame")):
         item = deepcopy(items[0])
-        parts = pooled_parts(item[0][0])
+        body, sidecar = transaction_parts(item[0][0])
         if mutation == "count":
-            parts[2].pop()
+            body[3][0][5].append(b"extra")
         elif mutation == "covered":
-            parts[2][0] = b"raw signature"
+            body[3][0][5] = body[3][0][5][0] + bytes(NATIVE_PROOF_BYTES)
         else:
-            parts[2][2] = b""
-        item[0][0] = FRAME_TX_TYPE + rlp(parts)
+            body[3][2][5] = [body[3][2][5][:64], 4]
+        item[0][0] = encode_transaction(body, sidecar)
+        item[0].sort(key=transaction_id)
         expect_error(reason, check_shape, item)
     calls = []
     def invalid(item):
@@ -262,6 +267,10 @@ def main():
     expect_error("coverage hint", check_response, 7, requested, false, reply_for(7, items[:1]), 0, None, None, invalid)
     assert not calls
     expect_error("proof verification", check_response, 7, requested, announcements, reply_for(7, items[:1]), 0, None, None, invalid)
+    calls.clear()
+    expect_error("retained proof verification", check_response, 7, requested, announcements,
+                 reply_for(7, items[:1]), 0, None, None, invalid, lambda _: False)
+    assert not calls  # A cheap retained-proof failure prevents STARK verification.
     manifests = [9, [manifest(w) for w in items]]
     check_manifests(9, requested, announcements, manifests)
     expect_error("response order", check_manifests, 9, requested, announcements, [9, manifests[1][::-1]])
@@ -281,7 +290,7 @@ def main():
           "proof fixture encoding checked, cryptographic verification not run")
 
 
-def relay_eligible(admitted, pending, rejected, useful=True):
+def relay_eligible(admitted, pending, rejected, skipped=0, useful=True):
     eligible = admitted + pending
     return useful and eligible > 0 and eligible >= rejected
 
@@ -289,7 +298,12 @@ def relay_eligible(admitted, pending, rejected, useful=True):
 def check_followup_cases(items, announcements, requested):
     # The soft packing target does not create a second hard response bound.
     # This response exceeds 4 MiB plus framing but is below eth/RLPx limits.
-    large = [[items[0][0], items[0][1], bytes([i]) * 1_500_000] for i in range(3)]
+    large = []
+    for i in range(3):
+        body, sidecar = transaction_parts(normalize(transaction(100 + i)))
+        body[3][2][5] = body[3][2][5][:64] + b"x" * 600_000
+        tx = encode_transaction(body, sidecar)
+        large.append([[tx], dependencies(tx), bytes([i]) * MAX_DEPENDENCY_PROOF_BYTES])
     large_announcements = {announce(w)[1]: announce(w) for w in large}
     reply = reply_for(12, large)
     assert 2 * MAX_WRAPPER_BYTES + 4096 < len(rlp(reply)) < 10 * 2**20
@@ -306,38 +320,58 @@ def check_followup_cases(items, announcements, requested):
     expect_error("response id", check_response, fresh_id, requested[:1], announcements, reply_for(7, items[:1]))
     for args, expected in [((1, 0, 1), True), ((1, 0, 2), False),
                            ((0, 0, 1), False), ((0, 3, 0), True),
-                           ((0, 2, 2), True), ((0, 0, 0), False)]:
+                           ((0, 2, 2), True), ((0, 0, 0), False),
+                           ((1, 0, 0, 10), True), ((0, 1, 0, 10), True),
+                           ((0, 0, 0, 10), False)]:
         assert relay_eligible(*args) == expected
     assert not relay_eligible(0, 3, 0, useful=False)
-    # Mapping sorts by MESSAGE then KEY; block_dependencies sorts full resolved
-    # tuples (verifier, KEY, message, gas, length). Pooled slots stay declared.
+    # The per-transaction 16-dependency policy is not a wrapper-union cap.
+    check_shape(make_wrapper(range(17)))
+    check_shape(make_wrapper(range(FIXTURE_MAX_AGGREGATED_DEPS)))
+    expect_error("aggregate capacity", check_shape, make_wrapper(range(FIXTURE_MAX_AGGREGATED_DEPS + 1)))
+    expect_error("proof size", check_shape, [*items[0][:2], bytes(MAX_DEPENDENCY_PROOF_BYTES + 1)])
+    # Proof-frame mapping sorts by MESSAGE then KEY after zero-message resolution.
     raw = transaction()
-    parts = pooled_parts(raw)
+    body, sidecar = transaction_parts(raw)
     k1, k2, m1, m2 = [uint(i, 32) for i in (1, 2, 3, 4)]
-    a = [NATIVE, k1, m2, b"", b""]
-    b = [NATIVE, k2, m1, b"", b""]
-    parts[0][3] = [a, b, a]
-    parts[2] = [b"a", b"b", b"a"]
-    encoded = FRAME_TX_TYPE + rlp(parts)
-    assert pooled_parts(encoded)[2] == [b"a", b"b", b"a"]
+    a, b = deepcopy(body[3][0]), deepcopy(body[3][1])
+    a[5] = k1 + m2 + bytes(NATIVE_PROOF_BYTES)
+    b[5] = k2 + m1 + bytes(NATIVE_PROOF_BYTES)
+    body[3] = [a, b, deepcopy(a)]
+    encoded = normalize(encode_transaction(body, sidecar))
+    assert len(transaction_parts(encoded)[0][3]) == 3
     assert dependencies(encoded) == [uint(0x10, 32) + m1 + k2, uint(0x10, 32) + m2 + k1]
-    block_deps = sorted(set(resolved_claim(c, parts[0]) for c in parts[0][3]))
-    assert [d[1:3] for d in block_deps] == [(k1, m2), (k2, m1)]
-    parts[0][3] = [[NATIVE, k1, b"", b"", b""]]
-    parts[2] = [b"a"]
-    encoded = FRAME_TX_TYPE + rlp(parts)
-    assert dependencies(encoded)[0][32:64] == h(FRAME_TX_TYPE + b"\x00" + rlp(parts[0]))
+    body[3] = [a]
+    a[5] = k1 + bytes(32) + bytes(NATIVE_PROOF_BYTES)
+    encoded = encode_transaction(body, sidecar)
+    assert dependencies(encoded)[0][32:64] == signature_hash(transaction_parts(encoded)[0])
+    assert dependencies(encoded) == dependencies(normalize(encoded))
+    # Readable and committed native proofs stay inline and affect tx-id.
+    for flag in (PROOF_READ_FLAG, PROOF_COMMIT_FLAG):
+        body, sidecar = transaction_parts(raw)
+        body[3][0][1] = uint(flag, 1)
+        before = encode_transaction(body, sidecar)
+        normalized = normalize(before)
+        assert isinstance(transaction_parts(normalized)[0][3][0][5], bytes)
+        body[3][0][5] = body[3][0][5][:64] + b"z" * NATIVE_PROOF_BYTES
+        after = encode_transaction(body, sidecar)
+        assert transaction_id(before) != transaction_id(after)
+        assert (signature_hash(transaction_parts(before)[0]) == signature_hash(body)) == (flag == PROOF_READ_FLAG)
+        body[3][0][5] = [body[3][0][5][:64], NATIVE_PROOF_BYTES]
+        expect_error("nonaggregatable stripped frame", validate_aggregate_transaction,
+                     encode_transaction(body, sidecar))
     # Empty blob LIST is canonical; empty byte string is malformed.
-    blob_parts = pooled_parts(items[1][0][0])
-    blob_parts[3][0] = b""
-    expect_error("blob data elision", pooled_parts, FRAME_TX_TYPE + rlp(blob_parts))
+    body, sidecar = transaction_parts(items[1][0][0])
+    sidecar[0] = b""
+    expect_error("blob data elision", transaction_parts, encode_transaction(body, sidecar))
     # A manifest's byte comparison concerns its hash list only.
-    hashes = [transaction_hash(tx) for tx in items[0][0]]
+    hashes = [transaction_id(tx) for tx in items[0][0]]
     fake = dict(announcements)
     fake[requested[0]] = [len(rlp(hashes)), *announcements[requested[0]][1:]]
     expect_error("manifest size", check_manifests, 9, requested[:1], fake, [9, [manifest(items[0])]])
-    # Shared eth/72 cells: type 6 uses the consensus hash, NOT wrapper hash.
-    txhash = transaction_hash(items[1][0][0])
+    # Sampling can start from the aggregate form; no raw proofs are needed for its key.
+    txhash = transaction_id(items[1][0][0])
+    assert txhash == transaction_id(transaction(2, True))
     mask = bytes([1]) + bytes(15)
     cell_request = [10, [txhash], mask]
     cell_response = [10, [txhash], [[bytes(2048)]], mask]
@@ -348,6 +382,19 @@ def check_followup_cases(items, announcements, requested):
     assert not is_provider(False, True, mask)
     assert not is_provider(True, False, mask)
     assert is_provider(True, True, mask)
+
+
+def proof_wrapper(deps, proof):
+    assert len(deps) == 1 and deps[0][:32] == uint(0x10, 32)
+    dep = deps[0]
+    txs = []
+    for nonce in (0, 1):
+        # Explicit message preserves the already-proven claim. These transaction
+        # envelopes test transport, not account authorization or execution.
+        frame = [4, 0, NATIVE, [13200, 0], 0, [dep[64:] + dep[32:64], NATIVE_PROOF_BYTES]]
+        body = [82880, nonce, bytes(20), [frame], [1, 1], []]
+        txs.append(encode_transaction(body, []))
+    return [sorted(txs, key=transaction_id), deps, proof]
 
 
 def import_proof_vectors(source):
@@ -361,16 +408,7 @@ def import_proof_vectors(source):
     old_body = bytes.fromhex(valid["body"])
     original = decode(old_body, strict=True)
     deps, proof = original[2]
-    assert len(deps) == 1 and deps[0][:32] == uint(0x10, 32)
-    dep = deps[0]
-    txs = []
-    for nonce in (0, 1):
-        # Explicit message preserves the already-proven claim. These transaction
-        # envelopes test transport, not account authorization or execution.
-        claim = [NATIVE, dep[64:], dep[32:64], 0, 0]
-        body = [82880, nonce, bytes(20), [claim], [], [1, 1], []]
-        txs.append(FRAME_TX_TYPE + rlp([body, 0, [b""], []]))
-    item = [sorted(txs, key=transaction_hash), deps, proof]
+    item = proof_wrapper(deps, proof)
     bad = next(v for v in old["vectors"] if v["name"] == "mode1-corrupted-proof")
     changed = bytearray(old_body)
     changed[bad["mutation"]["offset"]] ^= bad["mutation"]["xor"]
@@ -378,7 +416,7 @@ def import_proof_vectors(source):
     offsets = [i for i, (a, b) in enumerate(zip(proof, bad_proof)) if a != b]
     assert len(offsets) == 1 and len(proof) == len(bad_proof)
     data = {
-        "scope": "Genuine proof with regenerated no-mode-0 envelopes; not transaction-execution vectors.",
+        "scope": "Genuine proof with proof-frame envelopes; not transaction-execution vectors.",
         "verifier": old["verifier"],
         "source": {"eips_commit": "5c8a72cbe47167bcd0f620a4b9deb8d9eb47bae4", "file_sha256": hashlib.sha256(raw).hexdigest(), "generator": old["generator"]},
         "lean_sphincs_verifier_address": NATIVE.hex(),
