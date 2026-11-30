@@ -207,7 +207,7 @@ def main():
     expect_error("response order", check_response, 7, requested, announcements, reply_for(7, items[:1] * 2))
     expect_error("response id", check_response, 7, requested, announcements, reply_for(8, items))
     expect_error("response hash", check_response, 7, requested, announcements, [7, [[bytes(32), items[0]]]])
-    # tx-id and signature hash survive stripping, unlike the raw envelope hash.
+    # The proposed consensus hash survives stripping; the raw encoding hash does not.
     raw = transaction()
     normal = normalize(raw)
     assert transaction_id(raw) == transaction_id(normal)
@@ -218,6 +218,15 @@ def main():
     assert normalize(encode_transaction(body, sidecar)) == normal
     assert len(dependencies(normal)) == 1  # Repeated claim, two stripped frames.
     assert isinstance(transaction_parts(normal)[0][3][0][5], list)
+    # Omitted proof lengths determine the complete pooled size, including RLP prefixes.
+    for blob in (False, True):
+        complete = transaction(128, blob)
+        body, sidecar = transaction_parts(normalize(complete))
+        for frame in body[3]:
+            if isinstance(frame[5], list):
+                claim, proof_length = frame[5]
+                frame[5] = claim + bytes(int.from_bytes(proof_length, "big"))
+        assert len(encode_transaction(body, sidecar)) == len(complete)
     # All references can be resolved from independently received pooled transactions.
     cache = {h(normalize(transaction(n))): normalize(transaction(n)) for n in (0, 1)}
     wire = [7, [[requested[0], compact(items[0])]]]

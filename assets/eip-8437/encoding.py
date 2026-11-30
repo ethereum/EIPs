@@ -91,6 +91,7 @@ def transaction_parts(encoded):
     return body, sidecar
 
 def transaction_id(encoded):
+    # The core proposal's consensus transaction hash, not the wire-encoding hash.
     return h(FRAME_TX_TYPE + rlp(transaction_parts(normalize(encoded))[0]))
 
 def aggregatable(frame):
