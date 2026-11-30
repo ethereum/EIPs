@@ -51,9 +51,11 @@ def versioned_hash(commitment):
 # LEANSPHINCS_VERIFIER at the pinned implementation revision; not assigned here.
 NATIVE = bytes.fromhex("00" * 18 + "81a3")
 CUSTOM = bytes.fromhex("22" * 20)
+# Warm verifier access (100) plus LEANSPHINCS verification (13200).
+NATIVE_GAS = 13300
 
 def transaction_body(nonce, commitments=()):
-    native = [PROOF, 0, NATIVE, [13200, 0], 0,
+    native = [PROOF, 0, NATIVE, [NATIVE_GAS, 0], 0,
               h(b"key") + h(b"message" + uint(nonce, 4)) + pattern(NATIVE_PROOF_BYTES)]
     custom = [PROOF, 0, CUSTOM, [10000, 0], 0,
               h(b"other key") + h(b"other message") + b"test"]

@@ -10,7 +10,7 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 from encoding import (h, rlp, uint, transaction, transaction_parts, transaction_id,
-                      encode_transaction, dependencies, normalize, FRAME_TX_TYPE, NATIVE,
+                      encode_transaction, dependencies, normalize, FRAME_TX_TYPE, NATIVE, NATIVE_GAS,
                       signature_hash, validate_aggregate_transaction, NATIVE_PROOF_BYTES,
                       PROOF_COMMIT_FLAG, PROOF_READ_FLAG, reply_for, wrappers_response, expect_error)
 
@@ -400,7 +400,7 @@ def proof_wrapper(deps, proof):
     for nonce in (0, 1):
         # Explicit message preserves the already-proven claim. These transaction
         # envelopes test transport, not account authorization or execution.
-        frame = [4, 0, NATIVE, [13200, 0], 0, [dep[64:] + dep[32:64], NATIVE_PROOF_BYTES]]
+        frame = [4, 0, NATIVE, [NATIVE_GAS, 0], 0, [dep[64:] + dep[32:64], NATIVE_PROOF_BYTES]]
         body = [82880, nonce, bytes(20), [frame], [1, 1], []]
         txs.append(encode_transaction(body, []))
     return [sorted(txs, key=transaction_id), deps, proof]
