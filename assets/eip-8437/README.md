@@ -6,7 +6,7 @@ Run from the repository root with Python 3.9+, `pycryptodome` and `rlp`:
 python3 assets/eip-8437/check_vectors.py
 ```
 
-`--write` regenerates the synthetic announcement and wrapper JSON files. The checker tests proof-frame encoding, claim mapping, stable identifiers, hints, request matching, compact retries, manifest bounds and relay-policy examples. It does **not** execute transactions, verify STARKs or KZG proofs, or run a client network. The synthetic transaction bodies are not execution-valid fixtures.
+`--write` regenerates the synthetic announcement and wrapper JSON files and refreshes announcement metadata in the proof vectors without changing their proof bytes. The checker tests proof-frame encoding, claim mapping, stable identifiers, hints, request matching, compact retries, manifest bounds and relay-policy examples. It does **not** execute transactions, verify STARKs or KZG proofs, or run a client network. The synthetic transaction bodies are not execution-valid fixtures.
 
 Response packing uses the 2 MiB soft target; a response exceeding that target is not inherently malformed. A regression case accepts a response above 4 MiB whose individual wrappers remain bounded. Client integration must separately enforce the inherited `eth` and RLPx message-size limits, including before decompression.
 
@@ -18,7 +18,9 @@ The native verifier address `0x81a3` is a fixture assignment retained from [Neth
 
 The tests distinguish readable or committed native proofs, which remain inline and affect `tx-id`, from proofs an aggregate can replace. They also show why the signature hash is not a substitute for `tx-id`: it can omit readable, uncommitted proof bytes. Cheap retained-proof failure is tested before the aggregate-verifier callback; callbacks are stand-ins, not native cryptographic checks.
 
-The wire dependency hint is always Keccak-256 of the encoded triples. EIP-8288's `block_deps_hash` hashes each dependency's message and key without the scheme word, so the two differ.
+The wire dependency hint is always Keccak-256 of the encoded triples. EIP-8288's `block_deps_hash` hashes each dependency's message and key without the scheme word, so the two differ. The fixture's transaction-hash algorithm comes from its pinned core proposal, not the transport specification.
+
+Announcement tests cover plain, blob-only and mixed wrappers, reserved flag bits and the 6,787-byte maximum. A false blob flag is rejected before either retained-proof or aggregate verification; the flag provides no cell-provider evidence.
 
 ## Proof checks
 
@@ -55,3 +57,4 @@ Client integration must also exercise arrival order and selective recovery:
 - Reorg recovery: reuse an orphaned block aggregate only under current verification rules, checking transaction validity and retained witnesses under the new head. Relaying a subset requires an exact-union proof and a bounded wrapper; local coverage does not waive those requirements.
 - Form upgrades: accept the complete form after the aggregate form, and vice versa, without a replacement fee bump. Invalid incoming proof material must not overwrite a valid held copy. Verify that newly available raw proofs can serve peers without aggregate support.
 - Relay accounting: already-pending identifiers remain eligible; quota refusals and entries awaiting cells are neutral. Reconsider held wrappers after sampling completes. Neither a callback model nor the wire vectors establish these client behaviors.
+- Failure accounting: repeated invalid retained proofs under matching rules and verifier code may trigger peer penalties across distinct wrapper hashes. Context changes and local data or budget refusals must not count as invalid proofs. This requires client integration tests; the checker has no peer-scoring implementation.

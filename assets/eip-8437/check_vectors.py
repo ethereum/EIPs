@@ -16,7 +16,7 @@ from encoding import (h, rlp, uint, transaction, transaction_parts, transaction_
 
 MAX_WRAPPER_BYTES = 2**21
 MAX_ANNOUNCEMENTS = 64
-MAX_ANNOUNCEMENT_BYTES = 6723
+MAX_ANNOUNCEMENT_BYTES = 6787
 MAX_REQUESTS = 32
 MAX_DEPENDENCY_PROOF_BYTES = 2**20
 # Sample capacity for boundary tests; EIP-8288's 87381 exceeds what a wrapper can hold.
@@ -36,7 +36,11 @@ def coverage(item):
 
 def announce(item):
     body = rlp(item)
-    return [len(body), h(body), *coverage(item)]
+    return [len(body), h(body), *coverage(item), blob_flags(item)]
+
+
+def blob_flags(item):
+    return int(any(transaction_parts(tx)[0][5] for tx in item[0]))
 
 
 def check_announcement_size(payload):
@@ -46,10 +50,11 @@ def check_announcement_size(payload):
 def check_announcements(entries):
     assert 1 <= len(entries) <= MAX_ANNOUNCEMENTS, "announcement count"
     for entry in entries:
-        assert isinstance(entry, list) and len(entry) == 4, "announcement fields"
-        length, digest, deps_hash, txs_hash = entry
+        assert isinstance(entry, list) and len(entry) == 5, "announcement fields"
+        length, digest, deps_hash, txs_hash, flags = entry
         assert type(length) is int and 1 <= length <= MAX_WRAPPER_BYTES, "announcement length"
-        assert all(isinstance(v, bytes) and len(v) == 32 for v in entry[1:]), "announcement hash"
+        assert all(isinstance(v, bytes) and len(v) == 32 for v in entry[1:4]), "announcement hash"
+        assert type(flags) is int and flags in (0, 1), "announcement flags"
     assert [e[1] for e in entries] == sorted(set(e[1] for e in entries)), "announcement order"
     check_announcement_size(rlp(entries))
 
@@ -129,7 +134,7 @@ def check_response(request_id, requested, announcements, reply, flag=0, cache=No
         assert isinstance(digest, bytes) and digest in positions, "response hash"
         assert positions[digest] > previous, "response order"
         previous = positions[digest]
-        length, _, deps_hash, txs_hash = announcements[digest]
+        length, _, deps_hash, txs_hash, flags = announcements[digest]
         item = reconstruct(wire, flag, cache or {}, length)
         if item is None:
             missing.append(digest)
@@ -138,6 +143,7 @@ def check_response(request_id, requested, announcements, reply, flag=0, cache=No
         assert len(rlp(item)) == length, "announced length"
         check_shape(item)
         assert coverage(item) == (deps_hash, txs_hash), "coverage hint"
+        assert blob_flags(item) == flags, "blob hint"
         if manifests and digest in manifests:
             assert manifests[digest] == [transaction_id(tx) for tx in item[0]], "manifest mismatch"
         if verify_retained:
@@ -187,7 +193,7 @@ def main():
         if "--write" in sys.argv:
             path.write_text(json.dumps(expected, indent=2) + "\n")
         assert json.loads(path.read_text()) == expected
-    maximum = [[MAX_WRAPPER_BYTES, uint(i, 32), bytes(32), bytes(32)] for i in range(64)]
+    maximum = [[MAX_WRAPPER_BYTES, uint(i, 32), bytes(32), bytes(32), 1] for i in range(64)]
     check_announcements(maximum)
     assert len(rlp(maximum)) == MAX_ANNOUNCEMENT_BYTES
     expect_error("announcement bytes", check_announcement_size, bytes(MAX_ANNOUNCEMENT_BYTES + 1))
@@ -195,6 +201,9 @@ def main():
     expect_error("announcement count", check_announcements, maximum + maximum[:1])
     expect_error("announcement order", check_announcements, maximum[::-1])
     expect_error("announcement fields", check_announcements, [[1, *maximum[0]]])
+    expect_error("announcement fields", check_announcements, [maximum[0][:-1]])
+    for flags in (-1, 2, 128, 256, b"\x01"):
+        expect_error("announcement flags", check_announcements, [[*maximum[0][:-1], flags]])
     expect_error("announcement length", check_announcements, [[MAX_WRAPPER_BYTES + 1, *maximum[0][1:]]])
     for flag in (0, 1):
         check_request(7, requested, flag)
@@ -276,6 +285,19 @@ def main():
     false[requested[0]][2] = bytes(32)
     expect_error("coverage hint", check_response, 7, requested, false, reply_for(7, items[:1]), 0, None, None, invalid)
     assert not calls
+    # Incorrect flags fail before either proof check, in both directions.
+    for digest, item in zip(requested, items):
+        false = deepcopy(announcements)
+        false[digest][4] ^= 1
+        expect_error("blob hint", check_response, 7, [digest], false,
+                     reply_for(7, [item]), 0, None, None, invalid, invalid)
+    assert not calls
+    assert [blob_flags(item) for item in items] == [0, 1]
+    mixed_txs = sorted(items[0][0] + items[1][0], key=transaction_id)
+    mixed = [mixed_txs, sorted(set(d for tx in mixed_txs for d in dependencies(tx))), items[0][2]]
+    entry = announce(mixed)
+    assert entry[4] == 1
+    check_response(7, [entry[1]], {entry[1]: entry}, reply_for(7, [mixed]))
     expect_error("proof verification", check_response, 7, requested, announcements, reply_for(7, items[:1]), 0, None, None, invalid)
     calls.clear()
     expect_error("retained proof verification", check_response, 7, requested, announcements,
@@ -464,11 +486,16 @@ def check_proof_vectors():
     assert [d.hex() for d in item[1]] == data["statement_triples"]
     assert hashlib.sha256(item[2]).hexdigest() == data["proof_sha256"]
     check_shape(item)
-    assert rlp(announce(item)).hex() == valid["announcement_rlp"]
     changed = bytearray(item[2])
     changed[mutated["proof_byte_offset"]] ^= mutated["xor"]
     bad = [item[0], item[1], bytes(changed)]
     assert coverage(item) == coverage(bad)
+    if "--write" in sys.argv:
+        # Refresh transport metadata only; never regenerate or modify the proof.
+        valid["announcement_rlp"] = rlp(announce(item)).hex()
+        mutated["announcement_rlp"] = rlp(announce(bad)).hex()
+        Path(__file__).with_name("proof-vectors.json").write_text(json.dumps(data, indent=2) + "\n")
+    assert rlp(announce(item)).hex() == valid["announcement_rlp"]
     assert rlp(announce(bad)).hex() == mutated["announcement_rlp"]
     # Both objects pass transport matching. A client must run the pinned proof
     # verifier to obtain the recorded proof outcomes; this script does not.
