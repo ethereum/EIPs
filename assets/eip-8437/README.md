@@ -12,27 +12,27 @@ Response packing uses the 2 MiB soft target; a response exceeding that target is
 
 ## Core inputs
 
-The fixture follows [ethereum/EIPs#12714 at 9c7074e0](https://github.com/lightclient/EIPs/blob/9c7074e01b8698e057aa46363761a902f4e3edd8/EIPS/eip-8141.md) and [Marchhill/EIPs#31 at be8bee92](https://github.com/Marchhill/EIPs/blob/be8bee9222d645cc97dac8dba87818787e52fc43/EIPS/eip-8288.md): only `LEANSPHINCS_VERIFIER` frames with both proof flags clear are aggregatable; each maps to `(0x10, resolved_msg, key)`. Stripped data is `[key || msg, proof_length]`. `transaction_id()` computes the proposed consensus transaction hash, with every aggregatable proof stripped; `normalize()` produces that aggregate form. Blob transactions use EIP-7594's version-1 sidecar with the blob list elided; non-blob transactions use the plain typed payload. Size tests reconstruct the complete pooled length from stripped proof lengths, including enclosing RLP prefixes.
+The fixture follows [ethereum/EIPs#12714 at 9c7074e0](https://github.com/lightclient/EIPs/blob/9c7074e01b8698e057aa46363761a902f4e3edd8/EIPS/eip-8141.md) and [ethereum/EIPs#12787 at de732bb0](https://github.com/Marchhill/EIPs/blob/de732bb0c914f7951e91f044190edfb629cca566/EIPS/eip-8288.md): only `LEANSPHINCS_VERIFIER` frames with both proof flags clear, a 64-byte claim, a 7740-byte proof and at least 13300 execution gas are aggregatable; each maps to `(0x10, resolved_msg, key)`. Stripped data is `[key || msg, proof_length]`. `transaction_id()` computes the proposed consensus transaction hash, with every aggregatable proof stripped; `normalize()` produces that aggregate form. Blob transactions use EIP-7594's version-1 sidecar with the blob list elided; non-blob transactions use the plain typed payload. Size tests reconstruct the complete pooled length from stripped proof lengths, including enclosing RLP prefixes.
 
-The native verifier address `0x81a3` is a fixture assignment retained from [Nethermind's Layer 2 at 1a03e116](https://github.com/NethermindEth/nethermind/blob/1a03e1165716b93a082d3f761713783deb6bcbc1/src/Nethermind/Nethermind.Core/AggregatedDependency.cs), not a protocol address. The aggregate-capacity boundary tests use a sample value of 256; `MAX_AGGREGATED_DEPS` remains an activation parameter. These fixtures do not activate either core proposal. The stable consensus transaction hash must be adopted with the first proof-frame fork, including RPC, receipt and network lookups; the upstream proof-frame proposal has not adopted that rule.
+The native verifier address `0x81a3` is a fixture assignment retained from [Nethermind's Layer 2 at 1a03e116](https://github.com/NethermindEth/nethermind/blob/1a03e1165716b93a082d3f761713783deb6bcbc1/src/Nethermind/Nethermind.Core/AggregatedDependency.cs), not a protocol address. The aggregate-capacity boundary tests use a sample value of 256; EIP-8288's `MAX_AGGREGATED_DEPS` of 87381 exceeds what a 2 MiB wrapper can hold. These fixtures do not activate either core proposal. The stable consensus transaction hash must be adopted with the first proof-frame fork, including RPC, receipt and network lookups; the upstream proof-frame proposal has not adopted that rule.
 
 The tests distinguish readable or committed native proofs, which remain inline and affect `tx-id`, from proofs an aggregate can replace. They also show why the signature hash is not a substitute for `tx-id`: it can omit readable, uncommitted proof bytes. Cheap retained-proof failure is tested before the aggregate-verifier callback; callbacks are stand-ins, not native cryptographic checks.
 
-The wire dependency hint is always Keccak-256 of the encoded triples. The circuit digest follows the pinned verifier's definition. The two definitions may produce equal bytes in a prototype; implementations must not assume that equivalence across verifier changes.
+The wire dependency hint is always Keccak-256 of the encoded triples. EIP-8288's `block_deps_hash` hashes each dependency's message and key without the scheme word, so the two differ.
 
 ## Proof checks
 
-`proof-vectors.json` contains one genuine aggregate proof and a proof-byte mutation, with expected outcomes `proof-valid` and `validation-failure`. The file pins the verification key, backend revision, library hash and generator. A client must use that verifier to check these outcomes; the Python checker verifies only the preserved statement, proof checksum, regenerated wrapper encoding and announcement matching. Both proof variants intentionally pass transport checks.
+`proof-vectors.json` contains one genuine leanVM aggregate proof and a proof-byte mutation, with expected outcomes `proof-valid` and `validation-failure`. The file pins the leanVM aggregation protocol version and the bindings release that produced it. A client must use a verifier of that protocol version to check these outcomes; the Python checker verifies only the preserved statement, proof checksum, regenerated wrapper encoding and announcement matching. Both proof variants intentionally pass transport checks.
 
-The proof and its dependency set are preserved from [the proof fixtures at 5c8a72cb](https://github.com/Marchhill/EIPs/blob/5c8a72cbe47167bcd0f620a4b9deb8d9eb47bae4/assets/eip-8518/proof-vectors.json). Its proof-frame transaction envelopes use explicit messages matching the proven dependency. `recursive-stark` contains the bare proof bytes, without a transport version byte. This does not establish account authorization, execution validity or compatibility with a different aggregation key. The second large same-coverage proof is unnecessary for the wire test: synthetic different-proof bytes exercise that case.
+The proof covers one leanSPHINCS claim from a fixed seed. Its proof-frame transaction envelopes use explicit messages matching the proven dependency. `recursive-stark` contains the bare proof bytes from the bindings' `to_bytes`, without a transport version byte. This does not establish account authorization, execution validity or compatibility with another aggregation protocol version. The second large same-coverage proof is unnecessary for the wire test: synthetic different-proof bytes exercise that case.
 
-To reproduce the envelope conversion, save that pinned source file locally and run:
+To regenerate the proof, with `py-lean-pq` 0.19.2 installed, run:
 
 ```sh
-python3 assets/eip-8437/check_vectors.py --import-proof-vectors /path/to/source-proof-vectors.json
+python3 assets/eip-8437/check_vectors.py --generate-proof-vectors
 ```
 
-Producing a new proof requires the generator and backend identified in the file. Re-encoding a wrapper does not regenerate its proof. Cryptographic verification requires the pinned Linux backend and was not run by the Python checker.
+The generator verifies the new proof and checks that the mutation is rejected. With the same bindings release, a rerun reproduces the file. The plain checker does not run cryptographic verification.
 
 ## Client suites and remaining coverage
 

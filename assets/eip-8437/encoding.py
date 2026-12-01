@@ -97,8 +97,15 @@ def transaction_id(encoded):
     return h(FRAME_TX_TYPE + rlp(transaction_parts(normalize(encoded))[0]))
 
 def aggregatable(frame):
+    data = frame[5]
+    if isinstance(data, list):
+        claim, proof_length = (data[0], int.from_bytes(data[1], "big")) if len(data) >= 2 else (b"", 0)
+    else:
+        claim, proof_length = data[:64], len(data) - 64
     return (int.from_bytes(frame[0], "big") == PROOF and frame[2] == NATIVE
-            and not int.from_bytes(frame[1], "big") & (PROOF_COMMIT_FLAG | PROOF_READ_FLAG))
+            and not int.from_bytes(frame[1], "big") & (PROOF_COMMIT_FLAG | PROOF_READ_FLAG)
+            and len(claim) == 64 and proof_length == NATIVE_PROOF_BYTES
+            and int.from_bytes(frame[3][0], "big") >= NATIVE_GAS)
 
 def elided_data(frame):
     data = frame[5]

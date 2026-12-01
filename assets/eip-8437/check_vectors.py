@@ -19,8 +19,9 @@ MAX_ANNOUNCEMENTS = 64
 MAX_ANNOUNCEMENT_BYTES = 6723
 MAX_REQUESTS = 32
 MAX_DEPENDENCY_PROOF_BYTES = 2**20
-# Sample circuit capacity for boundary tests; activation must fix the actual value.
+# Sample capacity for boundary tests; EIP-8288's 87381 exceeds what a wrapper can hold.
 FIXTURE_MAX_AGGREGATED_DEPS = 256
+LEANVM_AGGREGATION_VERSION = 1
 
 
 def make_wrapper(nonces=(0, 1), blob=False):
@@ -406,36 +407,48 @@ def proof_wrapper(deps, proof):
     return [sorted(txs, key=transaction_id), deps, proof]
 
 
-def import_proof_vectors(source):
-    """Adapt wire bytes only; leave the actual proof and its statement unchanged."""
+def generate_proof_vectors():
+    """Prove the leanVM aggregate vector with py-lean-pq 0.19.2."""
     import hashlib
-    from rlp import decode
-    raw = Path(source).read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == "334dc79677b624951581fdae2cf02b1d38ee36948533f6b5f009e86810290643", "source fixture revision"
-    old = json.loads(raw)
-    valid = next(v for v in old["vectors"] if v["name"] == "mode1")
-    old_body = bytes.fromhex(valid["body"])
-    original = decode(old_body, strict=True)
-    deps, proof = original[2]
+    import py_lean_pq
+    assert py_lean_pq.PROTOCOL_VERSION == LEANVM_AGGREGATION_VERSION
+    seed = h(b"eip-8437 proof vector key")
+    key = py_lean_pq.SphincsSecretKey.from_seed(seed)
+    msg = h(b"eip-8437 proof vector message")
+    proof = py_lean_pq.aggregate(sphincs=[(key.public_key, msg, key.sign(msg))]).to_bytes()
+    claims = [(key.public_key, msg)]
+    py_lean_pq.Aggregate.from_bytes(proof, sphincs_claims=claims)
+    offset = len(proof) // 2
+    bad_proof = bytearray(proof)
+    bad_proof[offset] ^= 1
+    try:
+        py_lean_pq.Aggregate.from_bytes(bytes(bad_proof), sphincs_claims=claims)
+    except py_lean_pq.LeanPqError:
+        pass
+    else:
+        raise AssertionError("mutated proof verified")
+    deps = [uint(0x10, 32) + msg + key.public_key]
     item = proof_wrapper(deps, proof)
-    bad = next(v for v in old["vectors"] if v["name"] == "mode1-corrupted-proof")
-    changed = bytearray(old_body)
-    changed[bad["mutation"]["offset"]] ^= bad["mutation"]["xor"]
-    bad_proof = decode(bytes(changed), strict=True)[2][1]
-    offsets = [i for i, (a, b) in enumerate(zip(proof, bad_proof)) if a != b]
-    assert len(offsets) == 1 and len(proof) == len(bad_proof)
     data = {
         "scope": "Genuine proof with proof-frame envelopes; not transaction-execution vectors.",
-        "verifier": old["verifier"],
-        "source": {"eips_commit": "5c8a72cbe47167bcd0f620a4b9deb8d9eb47bae4", "file_sha256": hashlib.sha256(raw).hexdigest(), "generator": old["generator"]},
+        "verifier": {
+            "aggregation": "leanVM generic signature aggregation",
+            "protocol_version": LEANVM_AGGREGATION_VERSION,
+            "package": "py-lean-pq",
+            "version": "0.19.2",
+            "repository": "https://github.com/leanEthereum/leanVM",
+            "tag": "bindings-v0.19.2",
+            "commit": "17cb5cc6bb9af2321cfff3a50ccbeaf612e0113b",
+        },
+        "source": {"generator": "check_vectors.py --generate-proof-vectors", "lean_sphincs_seed": seed.hex()},
         "lean_sphincs_verifier_address": NATIVE.hex(),
         "proof_sha256": hashlib.sha256(proof).hexdigest(),
         "statement_triples": [d.hex() for d in deps],
         "vectors": [
             {"name": "aggregate", "outcome": "proof-valid", "body": rlp(item).hex(), "announcement_rlp": rlp(announce(item)).hex()},
             {"name": "corrupted-proof", "outcome": "validation-failure", "of": "aggregate",
-             "proof_byte_offset": offsets[0], "xor": proof[offsets[0]] ^ bad_proof[offsets[0]],
-             "announcement_rlp": rlp(announce([item[0], deps, bad_proof])).hex()},
+             "proof_byte_offset": offset, "xor": 1,
+             "announcement_rlp": rlp(announce([item[0], deps, bytes(bad_proof)])).hex()},
         ],
     }
     Path(__file__).with_name("proof-vectors.json").write_text(json.dumps(data, indent=2) + "\n")
@@ -465,6 +478,6 @@ def check_proof_vectors():
 
 
 if __name__ == "__main__":
-    if "--import-proof-vectors" in sys.argv:
-        import_proof_vectors(sys.argv[sys.argv.index("--import-proof-vectors") + 1])
+    if "--generate-proof-vectors" in sys.argv:
+        generate_proof_vectors()
     main()
