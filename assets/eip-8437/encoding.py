@@ -1,6 +1,6 @@
 """Pinned core fixture for EIP-8437 wire tests, not a core format specification.
 
-transaction_id() supplies this fixture's stable tx-id; normalize() supplies
+transaction_id() supplies this fixture's stable transaction hash; normalize() supplies
 its complete-to-aggregate conversion. See README.md for the pinned proposal.
 No execution or proof checks are performed here.
 """

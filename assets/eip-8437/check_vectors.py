@@ -51,7 +51,7 @@ def check_announcements(entries):
     assert 1 <= len(entries) <= MAX_ANNOUNCEMENTS, "announcement count"
     for entry in entries:
         assert isinstance(entry, list) and len(entry) == 5, "announcement fields"
-        length, digest, deps_hash, txs_hash, flags = entry
+        length, digest, deps_hash, tx_list_hash, flags = entry
         assert type(length) is int and 1 <= length <= MAX_WRAPPER_BYTES, "announcement length"
         assert all(isinstance(v, bytes) and len(v) == 32 for v in entry[1:4]), "announcement hash"
         assert type(flags) is int and flags in (0, 1), "announcement flags"
@@ -134,7 +134,7 @@ def check_response(request_id, requested, announcements, reply, flag=0, cache=No
         assert isinstance(digest, bytes) and digest in positions, "response hash"
         assert positions[digest] > previous, "response order"
         previous = positions[digest]
-        length, _, deps_hash, txs_hash, flags = announcements[digest]
+        length, _, deps_hash, tx_list_hash, flags = announcements[digest]
         item = reconstruct(wire, flag, cache or {}, length)
         if item is None:
             missing.append(digest)
@@ -142,7 +142,7 @@ def check_response(request_id, requested, announcements, reply, flag=0, cache=No
         assert h(rlp(item)) == digest, "response hash"
         assert len(rlp(item)) == length, "announced length"
         check_shape(item)
-        assert coverage(item) == (deps_hash, txs_hash), "coverage hint"
+        assert coverage(item) == (deps_hash, tx_list_hash), "coverage hint"
         assert blob_flags(item) == flags, "blob hint"
         if manifests and digest in manifests:
             assert manifests[digest] == [transaction_id(tx) for tx in item[0]], "manifest mismatch"
@@ -247,7 +247,7 @@ def main():
     expect_error("encoding hash", check_response, 7, requested, announcements, wire, 1, wrong_cache)
     expect_error("wrapper length", reconstruct, compact(items[0]), 1, cache, len(rlp(compact(items[0]))))
     expect_error("wrapper length", reconstruct, items[0], 0, {}, MAX_WRAPPER_BYTES + 1)
-    # Nonaggregatable proofs bind tx-id; cell-proof variants only bind wire identity.
+    # Nonaggregatable proofs bind the transaction hash; cell-proof variants only bind wire identity.
     for raw, field, item in ((transaction(), "retained", items[0]), (transaction(2, True), "blob", items[1])):
         body, sidecar = transaction_parts(normalize(raw))
         if field == "retained":
@@ -378,7 +378,7 @@ def check_followup_cases(items, announcements, requested):
     encoded = encode_transaction(body, sidecar)
     assert dependencies(encoded)[0][32:64] == signature_hash(transaction_parts(encoded)[0])
     assert dependencies(encoded) == dependencies(normalize(encoded))
-    # Readable and committed native proofs stay inline and affect tx-id.
+    # Readable and committed native proofs stay inline and affect the transaction hash.
     for flag in (PROOF_READ_FLAG, PROOF_COMMIT_FLAG):
         body, sidecar = transaction_parts(raw)
         body[3][0][1] = uint(flag, 1)

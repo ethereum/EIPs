@@ -16,7 +16,7 @@ The fixture follows [ethereum/EIPs#12714 at 9c7074e0](https://github.com/lightcl
 
 The native verifier address `0x81a3` is a fixture assignment retained from [Nethermind's Layer 2 at 1a03e116](https://github.com/NethermindEth/nethermind/blob/1a03e1165716b93a082d3f761713783deb6bcbc1/src/Nethermind/Nethermind.Core/AggregatedDependency.cs), not a protocol address. The aggregate-capacity boundary tests use a sample value of 256; EIP-8288's `MAX_AGGREGATED_DEPS` of 87381 exceeds what a 2 MiB wrapper can hold. These fixtures do not activate either core proposal. The stable consensus transaction hash must be adopted with the first proof-frame fork, including RPC, receipt and network lookups; the upstream proof-frame proposal has not adopted that rule.
 
-The tests distinguish readable or committed native proofs, which remain inline and affect `tx-id`, from proofs an aggregate can replace. They also show why the signature hash is not a substitute for `tx-id`: it can omit readable, uncommitted proof bytes. Cheap retained-proof failure is tested before the aggregate-verifier callback; callbacks are stand-ins, not native cryptographic checks.
+The tests distinguish readable or committed native proofs, which remain inline and affect the transaction hash, from proofs an aggregate can replace. They also show why the signature hash is not a substitute for the transaction hash: it can omit readable, uncommitted proof bytes. Cheap retained-proof failure is tested before the aggregate-verifier callback; callbacks are stand-ins, not native cryptographic checks.
 
 The wire dependency hint is always Keccak-256 of the encoded triples. EIP-8288's `block_deps_hash` hashes each dependency's message and key without the scheme word, so the two differ. The fixture's transaction-hash algorithm comes from its pinned core proposal, not the transport specification.
 
@@ -51,7 +51,7 @@ Layer 3 reports a four-node propagation run with scaled resource limits. That is
 
 Client integration must also exercise arrival order and selective recovery:
 
-- Aggregate first: after full validation, match ordinary announcements by `tx-id` and avoid redundant proof fetches unless needed for relay or local use. An unverified hint or manifest must not suppress ordinary fetching or delay propagation. A blob transaction received only through a wrapper must complete sampling through cell offers and requests using that same identifier.
+- Aggregate first: after full validation, match ordinary announcements by transaction hash and avoid redundant proof fetches unless needed for relay or local use. An unverified hint or manifest must not suppress ordinary fetching or delay propagation. A blob transaction received only through a wrapper must complete sampling through cell offers and requests using that same identifier.
 - Complete form first: still fetch a useful aggregate; resolve compact references from core-normalized encodings, retrying in full when retained proofs or blob metadata differ.
 - Peer without aggregate support connects: retain and serve already-held proofs within budgets, without requiring recovery of every aggregate-covered transaction. Selective recovery must never serve an incomplete form through ordinary transaction gossip.
 - Reorg recovery: reuse an orphaned block aggregate only under current verification rules, checking transaction validity and retained witnesses under the new head. Relaying a subset requires an exact-union proof and a bounded wrapper; local coverage does not waive those requirements.
