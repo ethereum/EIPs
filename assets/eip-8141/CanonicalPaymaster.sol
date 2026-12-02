@@ -2,11 +2,11 @@
 pragma solidity ^0.8.24;
 
 /// @notice Canonical paymaster for EIP-8141 frame transactions.
-/// @dev A `pay` frame that targets an instance carries exactly one byte of data: the index of a proof frame
-///      whose verifier is `SECP256K1_VERIFIER`, whose key is `owner` left-padded to 32 bytes, and whose `msg`
-///      is zero, i.e. the owner's secp256k1 signature over the canonical signature hash. The protocol verifies
-///      every claim before any other frame executes, so the paymaster only reads the claim and approves payment.
-///      Solidity cannot emit `PROOFPARAM` or `APPROVE`, so that pay path runs in `CanonicalPaymasterPay.yul`,
+/// @dev A `pay` frame that targets an instance carries no data. The paymaster approves payment only if the
+///      transaction proves the claim `(SECP256K1_VERIFIER, owner, compute_sig_hash(tx))`, i.e. the owner's
+///      secp256k1 signature over the canonical signature hash. The protocol verifies every claim before any
+///      other frame executes, so the paymaster only tests for the claim and approves payment.
+///      Solidity cannot emit `TXPARAM`, `HASCLAIM`, or `APPROVE`, so that pay path runs in `CanonicalPaymasterPay.yul`,
 ///      which this contract delegatecalls; `APPROVE` under `DELEGATECALL` approves this contract as payer.
 ///      Ether leaves an instance only as payment for a transaction, or through a withdrawal that the owner
 ///      requests and, after `WITHDRAWAL_DELAY`, executes.
@@ -30,7 +30,7 @@ contract CanonicalPaymaster {
 
     error NotOwner();
     error ZeroAddress();
-    error InvalidProof();
+    error InvalidProof(); // raised by the pay helper; declared here for the ABI
     error NoPendingWithdrawal();
     error WithdrawalNotReady();
     error TransferFailed();
@@ -47,15 +47,13 @@ contract CanonicalPaymaster {
         secp256k1Verifier = secp256k1Verifier_;
     }
 
-    receive() external payable {}
+    /// @dev With value, a call with empty calldata deposits. Without value, this is the raw paymaster
+    ///      validation entrypoint: the target of the `pay` frame, whose value is always zero. Outside a
+    ///      frame transaction, a zero-value call fails: the canonical helper halts, consuming the gas forwarded to it.
+    receive() external payable {
+        if (msg.value != 0) return;
 
-    /// @dev Raw paymaster validation entrypoint: the target of the `pay` frame.
-    ///      Its calldata is one byte, the index of the owner's proof frame.
-    fallback() external payable {
-        if (msg.data.length != 1) revert InvalidProof();
-
-        (bool ok, bytes memory ret) =
-            payHelper.delegatecall(abi.encode(uint8(msg.data[0]), owner, secp256k1Verifier));
+        (bool ok, bytes memory ret) = payHelper.delegatecall(abi.encode(owner, secp256k1Verifier));
         if (!ok) {
             assembly {
                 revert(add(ret, 0x20), mload(ret))
