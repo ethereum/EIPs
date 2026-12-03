@@ -1,5 +1,5 @@
 ---
-eip:
+eip: 8529
 title: Fast leanVM Proof Broadcast (WOOF)
 description: Faster propagation of leanVM attestation proofs via chunks committed to by a leanXMSS signature
 author: Kamil Salakhiev (@kamilsa)
