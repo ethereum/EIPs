@@ -1,0 +1,49 @@
+@startuml
+skinparam backgroundColor #ffffff
+skinparam defaultFontColor #1f2937
+skinparam defaultFontSize 18
+skinparam defaultFontName Arial
+skinparam ParticipantPadding 12
+skinparam SequenceMessageAlign center
+skinparam ParticipantFontSize 18
+skinparam SequenceGroupFontSize 18
+skinparam SequenceGroupHeaderFontSize 18
+skinparam NoteFontSize 18
+skinparam shadowing false
+skinparam ArrowColor #5b6b8c
+skinparam sequence {
+  ParticipantBackgroundColor #eef2fb
+  ParticipantBorderColor #5b6b8c
+  ParticipantFontColor #1f2937
+  ParticipantFontSize 18
+  MessageFontSize 18
+  GroupFontSize 18
+  GroupHeaderFontSize 18
+  LifeLineBorderColor #5b6b8c
+  GroupBorderColor #5b6b8c
+  GroupBackgroundColor #f8fafc
+  GroupHeaderFontColor #1f2937
+}
+skinparam NoteBackgroundColor #dfe5fb
+skinparam NoteBorderColor #5b6b8c
+skinparam NoteFontColor #1f2937
+hide footbox
+title Request admission
+participant "Validator\nsigner" as Signer
+participant "Submitter /\nrelayer" as User
+participant "Execution\nlayer" as EL
+participant "System\ncontract" as Contract
+Signer -> User : Public key + XMSS signature\nChain-bound exit; unused reserved leaf
+User -> EL : Submit transaction\n2436-byte input + request fee\nPay transaction gas
+EL -> Contract : Execute call
+Contract -> Contract : Check fee, input length,\nreserved index and signature
+alt Admission fails
+  Contract --> EL : Revert; no request committed\nGas still charged
+else Admission succeeds
+  Contract -> Contract : Queue 32-byte public key\nEmit log
+  Contract --> EL : Success
+end
+note over EL, Contract
+Admission does not guarantee a validator exit.
+end note
+@enduml
