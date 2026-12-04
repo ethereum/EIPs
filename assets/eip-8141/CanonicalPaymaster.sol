@@ -13,9 +13,8 @@ pragma solidity ^0.8.24;
 contract CanonicalPaymaster {
     uint256 public constant WITHDRAWAL_DELAY = 12 hours;
 
-    // Immutables are part of the runtime code. Canonical instances are deployed with the pay helper's fixed
-    // address and with the SECP256K1_VERIFIER address, which EIP-8141 has yet to assign, so they share their
-    // runtime code and nodes recognize them by code match.
+    // Immutables are part of the runtime code. Canonical instances share the pay helper's fixed address
+    // and the network's SECP256K1_VERIFIER address, so nodes recognize them by runtime code match.
     address public immutable payHelper;
     address public immutable secp256k1Verifier;
 
