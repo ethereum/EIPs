@@ -2,7 +2,7 @@
 eip: TBD
 title: EL-Triggered Validator Voluntary Exits
 description: Enable validator voluntary exits through an execution-layer system contract
-author: Francesco Risitano (@frisitano), Francesco D'Amato (@fradamt)
+author: Francesco Risitano (@frisitano), Francesco D'Amato (@fradamt), Ignacio Hagopian (@jsign)
 status: Draft
 type: Standards Track
 category: Core
