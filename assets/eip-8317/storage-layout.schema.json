@@ -159,6 +159,7 @@
                 }
             },
             "required": ["encoding", "label", "numberOfBytes"],
+
             "allOf": [
                 {
                     "if": {
