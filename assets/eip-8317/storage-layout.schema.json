@@ -129,11 +129,8 @@
             "properties": {
                 "label": {
                     "type": "string",
-                    "description": "Source-level variable name."
-                },
-                "path": {
-                    "type": "string",
-                    "description": "Stable dot-separated identifier for this entry (e.g. 'vaults.lockedAmount'). If absent, consumers MUST compute it by joining label values from the top-level entry down through struct members."
+                    "pattern": "^[^.]+$",
+                    "description": "Source-level variable name. It MUST NOT contain '.', because labels are joined with '.' to form an entry's path."
                 },
                 "offset": {
                     "type": "integer",
@@ -310,7 +307,7 @@
             "type": "object",
             "description": "A named bit or inclusive bit range of a bitfield value.",
             "properties": {
-                "label": { "type": "string", "description": "Name of the range, used as its path segment." },
+                "label": { "type": "string", "pattern": "^[^.]+$", "description": "Name of the range, used as its path segment. It MUST NOT contain '.'." },
                 "bit": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Index of a single bit, decoded as a boolean." },
                 "bits": {
                     "type": "array",

@@ -15,7 +15,6 @@
     "storage": [
         {
             "label": "diamondStorage",
-            "path": "diamondStorage",
             "offset": 0,
             "type": "t_struct(DiamondStorage)",
             "source": "manual",
@@ -44,7 +43,6 @@
             "members": [
                 {
                     "label": "facetAddress",
-                    "path": "diamondStorage.facetAddress",
                     "offset": 0,
                     "slot": "0",
                     "type": "t_address",

@@ -26,7 +26,6 @@
         },
         {
             "label": "spendingLimit",
-            "path": "spendingLimit",
             "offset": 0,
             "slot": "112319066037093618069807655578501645787519347644613079360284539174630667485440",
             "type": "t_struct(SpendingLimit)",
@@ -68,7 +67,6 @@
             "members": [
                 {
                     "label": "dailyLimit",
-                    "path": "spendingLimit.dailyLimit",
                     "offset": 0,
                     "slot": "0",
                     "type": "t_uint256",
@@ -81,7 +79,6 @@
                 },
                 {
                     "label": "spentToday",
-                    "path": "spendingLimit.spentToday",
                     "offset": 0,
                     "slot": "1",
                     "type": "t_uint256",
@@ -104,7 +101,6 @@
                 },
                 {
                     "label": "windowResetAt",
-                    "path": "spendingLimit.windowResetAt",
                     "offset": 0,
                     "slot": "2",
                     "type": "t_uint48",
