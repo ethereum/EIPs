@@ -93,6 +93,20 @@
     },
 
     "required": ["compiler", "context", "storage", "types"],
+    "allOf": [
+        {
+            "if": { "properties": { "compiler": { "properties": { "language": { "const": "manual" } }, "required": ["language"] } }, "required": ["compiler"] },
+            "then": {
+                "properties": {
+                    "types": {
+                        "additionalProperties": {
+                            "properties": { "encoding": { "enum": ["inplace", "inplace_struct", "bitfield"], "description": "No derivation formulas are defined for the 'manual' language, so types that need one cannot be used." } }
+                        }
+                    }
+                }
+            }
+        }
+    ],
     "additionalProperties": false,
 
     "$defs": {
