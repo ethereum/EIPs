@@ -1,0 +1,185 @@
+{
+    "$schema": "./storage-layout.schema.json",
+
+    "$comment": "Storage layout of a Uniswap V2 pair (UniswapV2Pair, solc 0.5.16, including the inherited UniswapV2ERC20 slots). The pair's reserves are denominated in token0 and token1, which are other variables of the same contract, so their tokenPath is a storage reference ('%.token0', '%.token1'). A swapExactETHForTokens call through the router changes slot 8 (reserve0, reserve1 and blockTimestampLast are packed into it) and the balances of the pair in the two token contracts.",
+
+    "compiler": {
+        "language": "Solidity",
+        "version": "0.5.16"
+    },
+
+    "storage": [
+        {
+            "label": "totalSupply",
+            "offset": 0,
+            "slot": "0",
+            "type": "t_uint256",
+            "display": {
+                "label": "Total LP token supply",
+                "format": "tokenAmount",
+                "params": { "tokenPath": "@.this" }
+            }
+        },
+        {
+            "label": "balanceOf",
+            "offset": 0,
+            "slot": "1",
+            "type": "t_mapping(t_address,t_uint256)",
+            "display": {
+                "label": "LP token balance of {key[0]}",
+                "keyFormats": [{ "format": "addressName" }],
+                "format": "tokenAmount",
+                "params": { "tokenPath": "@.this" }
+            }
+        },
+        {
+            "label": "allowance",
+            "offset": 0,
+            "slot": "2",
+            "type": "t_mapping(t_address,t_mapping(t_address,t_uint256))",
+            "display": {
+                "label": "LP token allowance of {key[1]} granted by {key[0]}",
+                "keyFormats": [{ "format": "addressName" }, { "format": "addressName" }],
+                "format": "tokenAmount",
+                "params": { "tokenPath": "@.this" }
+            }
+        },
+        {
+            "label": "DOMAIN_SEPARATOR",
+            "offset": 0,
+            "slot": "3",
+            "type": "t_bytes32"
+        },
+        {
+            "label": "nonces",
+            "offset": 0,
+            "slot": "4",
+            "type": "t_mapping(t_address,t_uint256)",
+            "display": {
+                "label": "Permit nonce of {key[0]}",
+                "keyFormats": [{ "format": "addressName" }],
+                "format": "raw"
+            }
+        },
+        {
+            "label": "factory",
+            "offset": 0,
+            "slot": "5",
+            "type": "t_address",
+            "display": { "label": "Factory", "format": "addressName" }
+        },
+        {
+            "label": "token0",
+            "offset": 0,
+            "slot": "6",
+            "type": "t_address",
+            "display": { "label": "Token 0", "format": "addressName" }
+        },
+        {
+            "label": "token1",
+            "offset": 0,
+            "slot": "7",
+            "type": "t_address",
+            "display": { "label": "Token 1", "format": "addressName" }
+        },
+        {
+            "label": "reserve0",
+            "offset": 0,
+            "slot": "8",
+            "type": "t_uint112",
+            "display": {
+                "label": "Pool reserve of token 0",
+                "format": "tokenAmount",
+                "params": { "tokenPath": "%.token0" },
+                "template": [
+                    {
+                        "condition": { ">": [{ "var": "newValue" }, { "var": "oldValue" }] },
+                        "value": "Pool holds more of token 0: {oldValue} to {newValue}"
+                    },
+                    {
+                        "condition": { "<": [{ "var": "newValue" }, { "var": "oldValue" }] },
+                        "value": "Pool holds less of token 0: {oldValue} to {newValue}"
+                    }
+                ]
+            }
+        },
+        {
+            "label": "reserve1",
+            "offset": 14,
+            "slot": "8",
+            "type": "t_uint112",
+            "display": {
+                "label": "Pool reserve of token 1",
+                "format": "tokenAmount",
+                "params": { "tokenPath": "%.token1" },
+                "template": [
+                    {
+                        "condition": { ">": [{ "var": "newValue" }, { "var": "oldValue" }] },
+                        "value": "Pool holds more of token 1: {oldValue} to {newValue}"
+                    },
+                    {
+                        "condition": { "<": [{ "var": "newValue" }, { "var": "oldValue" }] },
+                        "value": "Pool holds less of token 1: {oldValue} to {newValue}"
+                    }
+                ]
+            }
+        },
+        {
+            "label": "blockTimestampLast",
+            "offset": 28,
+            "slot": "8",
+            "type": "t_uint32",
+            "display": { "label": "Last reserve update", "format": "date", "params": { "encoding": "timestamp" } }
+        },
+        {
+            "label": "price0CumulativeLast",
+            "offset": 0,
+            "slot": "9",
+            "type": "t_uint256",
+            "display": { "label": "Cumulative price of token 0", "format": "raw" }
+        },
+        {
+            "label": "price1CumulativeLast",
+            "offset": 0,
+            "slot": "10",
+            "type": "t_uint256",
+            "display": { "label": "Cumulative price of token 1", "format": "raw" }
+        },
+        {
+            "label": "kLast",
+            "offset": 0,
+            "slot": "11",
+            "type": "t_uint256",
+            "display": { "label": "Reserve product at last liquidity event", "format": "raw" }
+        },
+        {
+            "label": "unlocked",
+            "offset": 0,
+            "slot": "12",
+            "type": "t_uint256",
+            "display": { "label": "Reentrancy lock", "format": "raw" }
+        }
+    ],
+
+    "types": {
+        "t_address": { "encoding": "inplace", "label": "address", "numberOfBytes": "20" },
+        "t_bytes32": { "encoding": "inplace", "label": "bytes32", "numberOfBytes": "32" },
+        "t_uint32": { "encoding": "inplace", "label": "uint32", "numberOfBytes": "4" },
+        "t_uint112": { "encoding": "inplace", "label": "uint112", "numberOfBytes": "14" },
+        "t_uint256": { "encoding": "inplace", "label": "uint256", "numberOfBytes": "32" },
+        "t_mapping(t_address,t_uint256)": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => uint256)",
+            "numberOfBytes": "32",
+            "value": "t_uint256"
+        },
+        "t_mapping(t_address,t_mapping(t_address,t_uint256))": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => mapping(address => uint256))",
+            "numberOfBytes": "32",
+            "value": "t_mapping(t_address,t_uint256)"
+        }
+    }
+}
