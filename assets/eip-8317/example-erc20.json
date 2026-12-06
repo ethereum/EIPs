@@ -95,11 +95,13 @@
     "types": {
         "t_uint256": {
             "encoding": "inplace",
+            "decodeAs": "uint",
             "label": "uint256",
             "numberOfBytes": "32"
         },
         "t_address": {
             "encoding": "inplace",
+            "decodeAs": "address",
             "label": "address",
             "numberOfBytes": "20"
         },

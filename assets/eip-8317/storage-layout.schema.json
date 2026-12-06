@@ -213,6 +213,11 @@
                     "enum": ["inplace", "inplace_struct", "inplace_array", "bitfield", "mapping", "dynamic_array", "bytes"],
                     "description": "Storage encoding. 'inplace': primitive value type stored directly at its slot. 'inplace_struct': struct type with members. 'inplace_array': fixed-size array, stored in place, element type given by 'value'. 'bitfield': value whose bits or bit ranges are named by 'bitranges'. 'mapping', 'dynamic_array', 'bytes': complex types requiring slot derivation per compiler.language."
                 },
+                "decodeAs": {
+                    "type": "string",
+                    "enum": ["uint", "int", "address", "bool", "bytes"],
+                    "description": "For inplace types only: how the stored bytes are interpreted. The width comes from numberOfBytes."
+                },
                 "label": {
                     "type": "string",
                     "description": "Human-readable type name as it appears in the source language (e.g. 'uint256', 'mapping(address => uint256)')."
@@ -264,6 +269,23 @@
                     "if": { "properties": { "encoding": { "const": "bitfield" } }, "required": ["encoding"] },
                     "then": { "required": ["bitranges"] },
                     "else": { "not": { "required": ["bitranges"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "inplace" } }, "required": ["encoding"] },
+                    "then": { "required": ["decodeAs"] },
+                    "else": { "not": { "required": ["decodeAs"] } }
+                },
+                {
+                    "if": { "properties": { "decodeAs": { "const": "address" } }, "required": ["decodeAs"] },
+                    "then": { "properties": { "numberOfBytes": { "const": "20" } } }
+                },
+                {
+                    "if": { "properties": { "decodeAs": { "const": "bool" } }, "required": ["decodeAs"] },
+                    "then": { "properties": { "numberOfBytes": { "const": "1" } } }
+                },
+                {
+                    "if": { "properties": { "decodeAs": { "enum": ["uint", "int", "bytes"] } }, "required": ["decodeAs"] },
+                    "then": { "properties": { "numberOfBytes": { "pattern": "^([1-9]|[12][0-9]|3[0-2])$" } } }
                 }
             ],
             "additionalProperties": false

@@ -77,9 +77,9 @@
     ],
 
     "types": {
-        "t_address": { "encoding": "inplace", "label": "address", "numberOfBytes": "20" },
-        "t_bool": { "encoding": "inplace", "label": "bool", "numberOfBytes": "1" },
-        "t_uint256": { "encoding": "inplace", "label": "uint256", "numberOfBytes": "32" },
+        "t_address": { "encoding": "inplace", "decodeAs": "address", "label": "address", "numberOfBytes": "20" },
+        "t_bool": { "encoding": "inplace", "decodeAs": "bool", "label": "bool", "numberOfBytes": "1" },
+        "t_uint256": { "encoding": "inplace", "decodeAs": "uint", "label": "uint256", "numberOfBytes": "32" },
         "t_bitfield(BalanceAndBlacklistState)": {
             "encoding": "bitfield",
             "label": "uint256 (balance and blacklist flag)",

@@ -166,11 +166,11 @@
     ],
 
     "types": {
-        "t_address": { "encoding": "inplace", "label": "address", "numberOfBytes": "20" },
-        "t_bytes32": { "encoding": "inplace", "label": "bytes32", "numberOfBytes": "32" },
-        "t_uint32": { "encoding": "inplace", "label": "uint32", "numberOfBytes": "4" },
-        "t_uint112": { "encoding": "inplace", "label": "uint112", "numberOfBytes": "14" },
-        "t_uint256": { "encoding": "inplace", "label": "uint256", "numberOfBytes": "32" },
+        "t_address": { "encoding": "inplace", "decodeAs": "address", "label": "address", "numberOfBytes": "20" },
+        "t_bytes32": { "encoding": "inplace", "decodeAs": "bytes", "label": "bytes32", "numberOfBytes": "32" },
+        "t_uint32": { "encoding": "inplace", "decodeAs": "uint", "label": "uint32", "numberOfBytes": "4" },
+        "t_uint112": { "encoding": "inplace", "decodeAs": "uint", "label": "uint112", "numberOfBytes": "14" },
+        "t_uint256": { "encoding": "inplace", "decodeAs": "uint", "label": "uint256", "numberOfBytes": "32" },
         "t_mapping(t_address,t_uint256)": {
             "encoding": "mapping",
             "key": "t_address",

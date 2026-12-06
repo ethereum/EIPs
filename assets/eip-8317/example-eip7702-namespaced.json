@@ -45,16 +45,19 @@
     "types": {
         "t_address": {
             "encoding": "inplace",
+            "decodeAs": "address",
             "label": "address",
             "numberOfBytes": "20"
         },
         "t_uint256": {
             "encoding": "inplace",
+            "decodeAs": "uint",
             "label": "uint256",
             "numberOfBytes": "32"
         },
         "t_uint48": {
             "encoding": "inplace",
+            "decodeAs": "uint",
             "label": "uint48",
             "numberOfBytes": "6"
         },

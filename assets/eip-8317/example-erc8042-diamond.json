@@ -33,6 +33,7 @@
     "types": {
         "t_address": {
             "encoding": "inplace",
+            "decodeAs": "address",
             "label": "address",
             "numberOfBytes": "20"
         },
