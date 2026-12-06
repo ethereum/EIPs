@@ -1,7 +1,7 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "Selected entries of the FiatTokenV2_2 storage layout (the implementation behind the USDC proxy), solc 0.6.12. FiatTokenV2_2 stores each account's balance in the lower 255 bits of the mapping value and a blacklist flag in the highest bit, so the mapping value is a bitfield. Only the entries needed to display balances, allowances, and total supply are listed. The entries are slots 9, 10 and 11 of the account holding the storage, which is the USDC proxy.",
+    "$comment": "Selected entries of the FiatTokenV2_2 storage layout (the implementation behind the USDC proxy), solc 0.6.12. FiatTokenV2_2 stores each account's balance in the lower 255 bits of the mapping value and a blacklist flag in the highest bit, so the mapping value is a bitfield. The proxy's own two slots (implementation and admin) are listed first: USDC uses the ZeppelinOS proxy, whose slots are keccak256 of a fixed string and are therefore described with the erc8042 scheme. Of the implementation's entries, only those needed to display balances, allowances, and total supply are listed (slots 9, 10 and 11). All entries are in the storage of the account the file is applied to, which is the USDC proxy.",
 
     "compiler": {
         "language": "Solidity",
@@ -15,6 +15,32 @@
     },
 
     "storage": [
+        {
+            "label": "implementation",
+            "offset": 0,
+            "type": "t_address",
+            "source": "manual",
+            "baseSlotDerivation": { "scheme": "erc8042", "namespaceId": "org.zeppelinos.proxy.implementation" },
+            "display": {
+                "label": "Implementation",
+                "description": "The contract that this proxy delegates calls to.",
+                "format": "addressName",
+                "template": "Implementation changed from {oldValue} to {newValue}"
+            }
+        },
+        {
+            "label": "admin",
+            "offset": 0,
+            "type": "t_address",
+            "source": "manual",
+            "baseSlotDerivation": { "scheme": "erc8042", "namespaceId": "org.zeppelinos.proxy.admin" },
+            "display": {
+                "label": "Proxy admin",
+                "description": "The account allowed to upgrade this proxy.",
+                "format": "addressName",
+                "template": "Proxy admin changed from {oldValue} to {newValue}"
+            }
+        },
         {
             "label": "balanceAndBlacklistStates",
             "offset": 0,
