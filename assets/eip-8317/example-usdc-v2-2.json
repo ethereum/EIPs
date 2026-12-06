@@ -46,7 +46,6 @@
             "offset": 0,
             "slot": "9",
             "type": "t_mapping(t_address,t_bitfield(BalanceAndBlacklistState))",
-            "source": "manual",
             "display": {
                 "label": "Account {key[0]}",
                 "keyFormats": [{ "format": "addressName" }]

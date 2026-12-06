@@ -1,5 +1,5 @@
 {
-    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "EVM Contract Storage Layout",
     "type": "object",
     "description": "Language-neutral description of an EVM contract's storage layout. See EIP-8317 (Contract Storage Layout Descriptor Format).",
@@ -26,6 +26,7 @@
             "properties": {
                 "language": {
                     "type": "string",
+                    "enum": ["Solidity", "Vyper", "manual"],
                     "description": "Source language. This EIP defines formulas for 'Solidity' and 'Vyper'. 'manual' MUST be used when no compiler produced any part of the layout (e.g. Huff, raw Yul, hand-written assembly)."
                 },
                 "version": {
@@ -122,10 +123,13 @@
                 },
                 "offset": {
                     "type": "integer",
-                    "description": "Byte offset within the storage slot where this entry begins."
+                    "minimum": 0,
+                    "maximum": 31,
+                    "description": "Byte offset within the storage slot where this entry begins, counted from the least significant byte."
                 },
                 "slot": {
                     "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$",
                     "description": "Storage slot as a decimal string. For struct members, relative to the struct's base slot. For mappings and dynamic arrays, the base slot used to derive child slots. REQUIRED unless baseSlotDerivation.scheme is 'erc1967', 'erc7201' or 'erc8042', in which case consumers compute it; if present it MUST equal the computed value."
                 },
                 "type": {
@@ -173,7 +177,7 @@
                 },
                 "role": {
                     "type": "string",
-                    "enum": ["implementation", "admin", "beacon", "rollback"],
+                    "enum": ["implementation", "admin", "beacon"],
                     "description": "Required for 'erc1967': which ERC-1967 slot this entry is. The slot is bytes32(uint256(keccak256(id)) - 1), with id 'eip1967.proxy.<role>'."
                 },
                 "namespaceId": {
@@ -189,8 +193,10 @@
             "allOf": [
                 { "if": { "properties": { "scheme": { "const": "erc1967" } }, "required": ["scheme"] },
                   "then": { "required": ["role"], "not": { "anyOf": [{ "required": ["namespaceId"] }, { "required": ["formula"] }] } } },
-                { "if": { "properties": { "scheme": { "enum": ["erc7201", "erc8042"] } }, "required": ["scheme"] },
-                  "then": { "required": ["namespaceId"], "not": { "anyOf": [{ "required": ["role"] }, { "required": ["formula"] }] } } },
+                { "if": { "properties": { "scheme": { "const": "erc7201" } }, "required": ["scheme"] },
+                  "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[^\\s]+$" } }, "not": { "anyOf": [{ "required": ["role"] }, { "required": ["formula"] }] } } },
+                { "if": { "properties": { "scheme": { "const": "erc8042" } }, "required": ["scheme"] },
+                  "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[ -~]+$" } }, "not": { "anyOf": [{ "required": ["role"] }, { "required": ["formula"] }] } } },
                 { "if": { "properties": { "scheme": { "const": "custom" } }, "required": ["scheme"] },
                   "then": { "required": ["formula"], "not": { "anyOf": [{ "required": ["role"] }, { "required": ["namespaceId"] }] } } }
             ],
@@ -213,6 +219,7 @@
                 },
                 "numberOfBytes": {
                     "type": "string",
+                    "pattern": "^[1-9][0-9]*$",
                     "description": "Number of bytes this type occupies in storage, as a decimal string."
                 },
                 "key": {
@@ -239,19 +246,22 @@
 
             "allOf": [
                 {
-                    "if": {
-                        "properties": {
-                            "encoding": { "enum": ["mapping", "inplace_array", "dynamic_array"] }
-                        },
-                        "required": ["encoding"]
-                    },
-                    "then": { "required": ["value"] }
+                    "if": { "properties": { "encoding": { "const": "mapping" } }, "required": ["encoding"] },
+                    "then": { "required": ["key"] },
+                    "else": { "not": { "required": ["key"] } }
                 },
                 {
-                    "if": {
-                        "properties": { "encoding": { "const": "bitfield" } },
-                        "required": ["encoding"]
-                    },
+                    "if": { "properties": { "encoding": { "enum": ["mapping", "inplace_array", "dynamic_array"] } }, "required": ["encoding"] },
+                    "then": { "required": ["value"] },
+                    "else": { "not": { "required": ["value"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "inplace_struct" } }, "required": ["encoding"] },
+                    "then": { "required": ["members"] },
+                    "else": { "not": { "required": ["members"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "bitfield" } }, "required": ["encoding"] },
                     "then": { "required": ["bitranges"] },
                     "else": { "not": { "required": ["bitranges"] } }
                 }
@@ -282,6 +292,36 @@
                 { "required": ["bit"], "not": { "required": ["bits"] } },
                 { "required": ["bits"], "not": { "required": ["bit"] } }
             ],
+            "if": { "required": ["bit"] },
+            "then": { "not": { "required": ["signed"] } },
+            "additionalProperties": false
+        },
+
+        "jsonLogicOperand": {
+            "anyOf": [
+                { "$ref": "#/$defs/jsonLogic" },
+                { "type": ["string", "number", "boolean", "null"] }
+            ]
+        },
+
+        "jsonLogic": {
+            "title": "JSON Logic expression",
+            "type": "object",
+            "description": "An expression of the JSON Logic subset defined by the EIP: one operator with its operands.",
+            "properties": {
+                "==": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                "!=": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                ">": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                ">=": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                "<": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                "<=": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                "!": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 1, "maxItems": 1 },
+                "and": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 1 },
+                "or": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 1 },
+                "var": { "type": "string" }
+            },
+            "minProperties": 1,
+            "maxProperties": 1,
             "additionalProperties": false
         },
 
@@ -328,7 +368,7 @@
                     "additionalProperties": true
                 },
                 "template": {
-                    "description": "Natural-language description of the change. Either a plain string or an ordered array of conditional entries evaluated with JSON Logic. Supports {label}, {oldValue}, and {newValue} placeholders.",
+                    "description": "Natural-language description of the change. Either a plain string or an ordered array of conditional entries evaluated with JSON Logic. Supports {label}, {oldValue}, {newValue}, {key[N]}, and {index[N]} placeholders.",
                     "oneOf": [
                         {
                             "type": "string"
@@ -339,12 +379,12 @@
                                 "type": "object",
                                 "properties": {
                                     "condition": {
-                                        "type": "object",
+                                        "$ref": "#/$defs/jsonLogic",
                                         "description": "JSON Logic expression evaluated against {oldValue, newValue, key, index}. Omit for an unconditional fallback entry."
                                     },
                                     "value": {
                                         "type": "string",
-                                        "description": "Template string with {label}, {oldValue}, {newValue} placeholders."
+                                        "description": "Template string with {label}, {oldValue}, {newValue}, {key[N]}, and {index[N]} placeholders."
                                     }
                                 },
                                 "required": ["value"],
