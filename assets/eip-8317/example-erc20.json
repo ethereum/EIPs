@@ -18,7 +18,7 @@
                 "label": "Total Supply",
                 "description": "The total number of tokens in circulation.",
                 "format": "tokenAmount",
-                "params": { "tokenPath": "@.to" }
+                "params": { "tokenPath": "@.this" }
             }
         },
         {
@@ -33,7 +33,7 @@
                     { "format": "addressName" }
                 ],
                 "format": "tokenAmount",
-                "params": { "tokenPath": "@.to" },
+                "params": { "tokenPath": "@.this" },
                 "template": [
                     {
                         "condition": { ">": [{ "var": "newValue" }, { "var": "oldValue" }] },
@@ -62,7 +62,7 @@
                     { "format": "addressName" }
                 ],
                 "format": "tokenAmount",
-                "params": { "tokenPath": "@.to" },
+                "params": { "tokenPath": "@.this" },
                 "template": "Allowance of {key[1]} granted by {key[0]} changed from {oldValue} to {newValue}"
             }
         },
