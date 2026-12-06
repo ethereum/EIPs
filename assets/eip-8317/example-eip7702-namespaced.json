@@ -1,11 +1,15 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "Storage layout for an EIP-7702 delegate contract mixing sequential and ERC-7201 namespaced storage. '_owner' is ordinary sequential storage emitted by solc. 'spendingLimit' is a struct reached through an ERC-7201 namespaced pointer in inline assembly — solc's own storageLayout output is empty for it, so it is declared manually here with a verifiable baseSlotDerivation.",
+    "$comment": "Storage layout for an EIP-7702 delegate contract mixing sequential and ERC-7201 namespaced storage. '_owner' is ordinary sequential storage emitted by solc. 'spendingLimit' is a struct reached through an ERC-7201 namespaced pointer in inline assembly — solc's own storageLayout output is empty for it, so it is declared manually here with a verifiable baseSlotDerivation. The context matches accounts delegated to an illustrative delegate at 0x1111111111111111111111111111111111111111: the code of such an account is the EIP-7702 designator 0xef0100 followed by the delegate address, and the hash below is the keccak256 of that designator.",
 
     "compiler": {
         "language": "Solidity",
         "version": "0.8.26"
+    },
+
+    "context": {
+        "codeHashes": ["0xdfe7c7677e3d245aaff2e3e94db902f5fb37475eb611959c71ee641508dcf49a"]
     },
 
     "storage": [

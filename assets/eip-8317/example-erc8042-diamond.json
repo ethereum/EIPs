@@ -1,11 +1,15 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "Storage layout for a Diamond proxy using ERC-8042 storage. The slot of diamondStorage is omitted because consumers compute it from the namespaceId.",
+    "$comment": "Storage layout for a Diamond proxy using ERC-8042 storage. The slot of diamondStorage is omitted because consumers compute it from the namespaceId. A placeholder code hash is used in 'context'; replace it with the hash of the deployed code.",
 
     "compiler": {
         "language": "Solidity",
         "version": "0.8.26"
+    },
+
+    "context": {
+        "codeHashes": ["0x0000000000000000000000000000000000000000000000000000000000000002"]
     },
 
     "storage": [

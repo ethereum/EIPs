@@ -91,7 +91,7 @@
         }
     },
 
-    "required": ["compiler", "storage", "types"],
+    "required": ["compiler", "context", "storage", "types"],
     "additionalProperties": false,
 
     "$defs": {
