@@ -246,6 +246,11 @@
                     "type": "string",
                     "description": "For mapping, inplace_array and dynamic_array types: type identifier of the value/element type."
                 },
+                "length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "For inplace_array types only: number of elements. Valid indices are 0 to length - 1."
+                },
                 "members": {
                     "type": "array",
                     "description": "For inplace_struct types only: ordered list of struct member entries.",
@@ -280,6 +285,11 @@
                     "if": { "properties": { "encoding": { "const": "bitfield" } }, "required": ["encoding"] },
                     "then": { "required": ["bitranges"] },
                     "else": { "not": { "required": ["bitranges"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "inplace_array" } }, "required": ["encoding"] },
+                    "then": { "required": ["length"] },
+                    "else": { "not": { "required": ["length"] } }
                 },
                 {
                     "if": { "properties": { "encoding": { "const": "inplace" } }, "required": ["encoding"] },
