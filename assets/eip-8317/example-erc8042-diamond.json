@@ -1,7 +1,7 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "Storage layout for a Diamond proxy mixing manually defined ERC-8042 storage with standard sequential layout.",
+    "$comment": "Storage layout for a Diamond proxy using ERC-8042 storage. The slot of diamondStorage is omitted because consumers compute it from the namespaceId.",
 
     "compiler": {
         "language": "Solidity",
@@ -13,7 +13,6 @@
             "label": "diamondStorage",
             "path": "diamondStorage",
             "offset": 0,
-            "slot": "42469820562479799825417469720884591996671680000710712918799708120930930543920",
             "type": "t_struct(DiamondStorage)",
             "source": "manual",
             "baseSlotDerivation": {

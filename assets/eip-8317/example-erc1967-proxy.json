@@ -1,0 +1,46 @@
+{
+    "$schema": "./storage-layout.schema.json",
+
+    "$comment": "Storage layout of an ERC-1967 proxy. The slots are omitted: consumers compute them from 'role'. There is no compiler output for these slots, so the file is declared manually.",
+
+    "compiler": {
+        "language": "manual"
+    },
+
+    "storage": [
+        {
+            "label": "implementation",
+            "offset": 0,
+            "type": "t_address",
+            "source": "manual",
+            "baseSlotDerivation": { "scheme": "erc1967", "role": "implementation" },
+            "display": {
+                "label": "Implementation",
+                "description": "The contract that this proxy delegates calls to.",
+                "format": "addressName",
+                "template": "Implementation changed from {oldValue} to {newValue}"
+            }
+        },
+        {
+            "label": "admin",
+            "offset": 0,
+            "type": "t_address",
+            "source": "manual",
+            "baseSlotDerivation": { "scheme": "erc1967", "role": "admin" },
+            "display": {
+                "label": "Proxy admin",
+                "description": "The account allowed to upgrade this proxy.",
+                "format": "addressName",
+                "template": "Proxy admin changed from {oldValue} to {newValue}"
+            }
+        }
+    ],
+
+    "types": {
+        "t_address": {
+            "encoding": "inplace",
+            "label": "address",
+            "numberOfBytes": "20"
+        }
+    }
+}
