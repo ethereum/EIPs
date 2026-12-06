@@ -42,6 +42,40 @@
             "additionalProperties": false
         },
 
+        "context": {
+            "title": "Context",
+            "type": "object",
+            "description": "Which accounts this file applies to. Follows the 'contract' binding context of ERC-7730, plus 'codeHashes'. A file applies if the account matches 'deployments' or 'factory' (whichever are present) and, when 'codeHashes' is present, its code hash matches too.",
+            "properties": {
+                "deployments": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/deployment" },
+                    "minItems": 1
+                },
+                "factory": {
+                    "type": "object",
+                    "properties": {
+                        "deployEvent": { "type": "string", "description": "Solidity signature of the event emitted when the factory deploys an account." },
+                        "deployments": { "type": "array", "items": { "$ref": "#/$defs/deployment" }, "minItems": 1 }
+                    },
+                    "required": ["deployEvent", "deployments"],
+                    "additionalProperties": false
+                },
+                "codeHashes": {
+                    "type": "array",
+                    "items": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+                    "minItems": 1,
+                    "description": "keccak256 hashes of the account's code, as returned by eth_getCode. Not tied to a chain. A file with only codeHashes MUST NOT make claims about a single deployment."
+                }
+            },
+            "anyOf": [
+                { "required": ["deployments"] },
+                { "required": ["factory"] },
+                { "required": ["codeHashes"] }
+            ],
+            "additionalProperties": false
+        },
+
         "storage": {
             "title": "Storage entries",
             "type": "array",
@@ -61,6 +95,17 @@
     "additionalProperties": false,
 
     "$defs": {
+
+        "deployment": {
+            "title": "Deployment",
+            "type": "object",
+            "properties": {
+                "chainId": { "type": "integer", "minimum": 1 },
+                "address": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" }
+            },
+            "required": ["chainId", "address"],
+            "additionalProperties": false
+        },
 
         "storageEntry": {
             "title": "Storage entry",

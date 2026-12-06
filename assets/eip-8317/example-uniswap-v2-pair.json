@@ -1,11 +1,15 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "Storage layout of a Uniswap V2 pair (UniswapV2Pair, solc 0.5.16, including the inherited UniswapV2ERC20 slots). The pair's reserves are denominated in token0 and token1, which are other variables of the same contract, so their tokenPath is a storage reference ('%.token0', '%.token1'). A swapExactETHForTokens call through the router changes slot 8 (reserve0, reserve1 and blockTimestampLast are packed into it) and the balances of the pair in the two token contracts.",
+    "$comment": "Storage layout of a Uniswap V2 pair (UniswapV2Pair, solc 0.5.16, including the inherited UniswapV2ERC20 slots). The pair's reserves are denominated in token0 and token1, which are other variables of the same contract, so their tokenPath is a storage reference ('%.token0', '%.token1'). The context binds the file by code hash, so it applies to every Uniswap V2 pair, on any chain, whose code is identical. For that reason nothing in it names a specific token. A swapExactETHForTokens call through the router changes slot 8 (reserve0, reserve1 and blockTimestampLast are packed into it) and the balances of the pair in the two token contracts.",
 
     "compiler": {
         "language": "Solidity",
         "version": "0.5.16"
+    },
+
+    "context": {
+        "codeHashes": ["0x5b83bdbcc56b2e630f2807bbadd2b0c21619108066b92a58de081261089e9ce5"]
     },
 
     "storage": [
