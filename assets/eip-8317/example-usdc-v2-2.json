@@ -1,0 +1,109 @@
+{
+    "$schema": "./storage-layout.schema.json",
+
+    "$comment": "Selected entries of the FiatTokenV2_2 storage layout (the implementation behind the USDC proxy), solc 0.6.12. FiatTokenV2_2 stores each account's balance in the lower 255 bits of the mapping value and a blacklist flag in the highest bit, so the mapping value is a bitfield. Only the entries needed to display balances, allowances, and total supply are listed. The entries are slots 9, 10 and 11 of the account holding the storage, which is the USDC proxy.",
+
+    "compiler": {
+        "language": "Solidity",
+        "version": "0.6.12"
+    },
+
+    "storage": [
+        {
+            "label": "balanceAndBlacklistStates",
+            "offset": 0,
+            "slot": "9",
+            "type": "t_mapping(t_address,t_bitfield(BalanceAndBlacklistState))",
+            "source": "manual",
+            "display": {
+                "label": "Account {key[0]}",
+                "keyFormats": [{ "format": "addressName" }]
+            }
+        },
+        {
+            "label": "allowed",
+            "offset": 0,
+            "slot": "10",
+            "type": "t_mapping(t_address,t_mapping(t_address,t_uint256))",
+            "display": {
+                "label": "Allowance of {key[1]} granted by {key[0]}",
+                "keyFormats": [{ "format": "addressName" }, { "format": "addressName" }],
+                "format": "tokenAmount",
+                "params": { "tokenPath": "@.this" }
+            }
+        },
+        {
+            "label": "totalSupply_",
+            "offset": 0,
+            "slot": "11",
+            "type": "t_uint256",
+            "display": {
+                "label": "Total supply",
+                "format": "tokenAmount",
+                "params": { "tokenPath": "@.this" }
+            }
+        }
+    ],
+
+    "types": {
+        "t_address": { "encoding": "inplace", "label": "address", "numberOfBytes": "20" },
+        "t_bool": { "encoding": "inplace", "label": "bool", "numberOfBytes": "1" },
+        "t_uint256": { "encoding": "inplace", "label": "uint256", "numberOfBytes": "32" },
+        "t_bitfield(BalanceAndBlacklistState)": {
+            "encoding": "bitfield",
+            "label": "uint256 (balance and blacklist flag)",
+            "numberOfBytes": "32",
+            "bitranges": [
+                {
+                    "label": "balance",
+                    "bits": [254, 0],
+                    "type": "t_uint256",
+                    "display": {
+                        "label": "Balance",
+                        "format": "tokenAmount",
+                        "params": { "tokenPath": "@.this" }
+                    }
+                },
+                {
+                    "label": "blacklisted",
+                    "bit": 255,
+                    "type": "t_bool",
+                    "display": {
+                        "label": "Blacklisted",
+                        "format": "raw",
+                        "template": [
+                            {
+                                "condition": { "==": [{ "var": "newValue" }, true] },
+                                "value": "Account becomes blacklisted"
+                            },
+                            {
+                                "value": "Account is removed from the blacklist"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        "t_mapping(t_address,t_bitfield(BalanceAndBlacklistState))": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => uint256)",
+            "numberOfBytes": "32",
+            "value": "t_bitfield(BalanceAndBlacklistState)"
+        },
+        "t_mapping(t_address,t_uint256)": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => uint256)",
+            "numberOfBytes": "32",
+            "value": "t_uint256"
+        },
+        "t_mapping(t_address,t_mapping(t_address,t_uint256))": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => mapping(address => uint256))",
+            "numberOfBytes": "32",
+            "value": "t_mapping(t_address,t_uint256)"
+        }
+    }
+}

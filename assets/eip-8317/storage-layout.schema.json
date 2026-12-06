@@ -159,8 +159,8 @@
             "properties": {
                 "encoding": {
                     "type": "string",
-                    "enum": ["inplace", "inplace_struct", "inplace_array", "mapping", "dynamic_array", "bytes"],
-                    "description": "Storage encoding. 'inplace': primitive value type stored directly at its slot. 'inplace_struct': struct type with members. 'inplace_array': fixed-size array, stored in place, element type given by 'value'. 'mapping', 'dynamic_array', 'bytes': complex types requiring slot derivation per compiler.language."
+                    "enum": ["inplace", "inplace_struct", "inplace_array", "bitfield", "mapping", "dynamic_array", "bytes"],
+                    "description": "Storage encoding. 'inplace': primitive value type stored directly at its slot. 'inplace_struct': struct type with members. 'inplace_array': fixed-size array, stored in place, element type given by 'value'. 'bitfield': value whose bits or bit ranges are named by 'bitranges'. 'mapping', 'dynamic_array', 'bytes': complex types requiring slot derivation per compiler.language."
                 },
                 "label": {
                     "type": "string",
@@ -182,6 +182,12 @@
                     "type": "array",
                     "description": "For inplace_struct types only: ordered list of struct member entries.",
                     "items": { "$ref": "#/$defs/storageEntry" }
+                },
+                "bitranges": {
+                    "type": "array",
+                    "description": "For bitfield types only: the named bits and bit ranges of the value. Bit indices count from the least significant bit; every index MUST be smaller than 8 * numberOfBytes, ranges MUST NOT overlap, and labels MUST be unique. These rules cannot be expressed in this schema and are checked by consumers.",
+                    "items": { "$ref": "#/$defs/bitrange" },
+                    "minItems": 1
                 }
             },
             "required": ["encoding", "label", "numberOfBytes"],
@@ -195,7 +201,41 @@
                         "required": ["encoding"]
                     },
                     "then": { "required": ["value"] }
+                },
+                {
+                    "if": {
+                        "properties": { "encoding": { "const": "bitfield" } },
+                        "required": ["encoding"]
+                    },
+                    "then": { "required": ["bitranges"] },
+                    "else": { "not": { "required": ["bitranges"] } }
                 }
+            ],
+            "additionalProperties": false
+        },
+
+        "bitrange": {
+            "title": "Bit range",
+            "type": "object",
+            "description": "A named bit or inclusive bit range of a bitfield value.",
+            "properties": {
+                "label": { "type": "string", "description": "Name of the range, used as its path segment." },
+                "bit": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Index of a single bit, decoded as a boolean." },
+                "bits": {
+                    "type": "array",
+                    "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[hi, lo]: inclusive range of bit indices, decoded as an integer. hi MUST NOT be smaller than lo."
+                },
+                "signed": { "type": "boolean", "default": false, "description": "True if a 'bits' range is a two's complement signed integer." },
+                "type": { "type": "string", "description": "Identifier of an inplace type used to format the decoded value." },
+                "display": { "$ref": "#/$defs/displayAnnotation" }
+            },
+            "required": ["label", "type"],
+            "oneOf": [
+                { "required": ["bit"], "not": { "required": ["bits"] } },
+                { "required": ["bits"], "not": { "required": ["bit"] } }
             ],
             "additionalProperties": false
         },
