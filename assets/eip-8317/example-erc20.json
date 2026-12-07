@@ -67,7 +67,19 @@
                 ],
                 "format": "tokenAmount",
                 "params": { "tokenPath": "@.this" },
-                "template": "Allowance of {key[1]} granted by {key[0]} changed from {oldValue} to {newValue}"
+                "template": [
+                    {
+                        "condition": { "==": [{ "var": "newValue" }, "115792089237316195423570985008687907853269984665640564039457584007913129639935"] },
+                        "value": "{key[0]} gives {key[1]} an unlimited allowance"
+                    },
+                    {
+                        "condition": { "==": [{ "var": "newValue" }, 0] },
+                        "value": "{key[0]} revokes the allowance of {key[1]}"
+                    },
+                    {
+                        "value": "Allowance of {key[1]} granted by {key[0]} changed from {oldValue} to {newValue}"
+                    }
+                ]
             }
         },
         {
