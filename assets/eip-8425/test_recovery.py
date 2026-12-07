@@ -20,8 +20,8 @@ from generate_vector import vector_witness
 from witness import encode_seed_witness, mnemonic_seed, parse_path
 
 from recovery import (
-    Account, Context, FrameGas, InvalidRecoveryFrame, OutOfGas, PROOF_BYTES,
-    RecoveryRevert, SEED_PROOF_GAS, recover,
+    Account, Context, ExceptionalHalt, FrameGas, InvalidRecoveryFrame, OutOfGas,
+    PROOF_BYTES, RecoveryRevert, SEED_PROOF_GAS, recover,
 )
 
 
@@ -169,6 +169,22 @@ class EligibilityTests(unittest.TestCase):
                 with self.assertRaises(RecoveryRevert):
                     recover(state, context, ACCOUNT, UNVERIFIED_FRAME, frame_gas(),
                             unexpected_verification)
+                self.assertEqual(state, before)
+
+    def test_protocol_verifier_target_halts(self):
+        for payer in (SPONSOR, None):
+            with self.subTest(payer=payer):
+                state = {SOURCE: SOURCE_ACCOUNT}
+                before = state.copy()
+                context = replace(CONTEXT, payer=payer, protocol_verifiers=frozenset([ACCOUNT]))
+                gas = replace(frame_gas(), warm_addresses=frozenset([SPONSOR]))
+                with self.assertRaises(ExceptionalHalt) as cm:
+                    recover(state, context, ACCOUNT, UNVERIFIED_FRAME, gas,
+                            unexpected_verification)
+                self.assertNotIsInstance(cm.exception, OutOfGas)
+                self.assertEqual(gas.execution, 0)
+                self.assertEqual(gas.state, 100_000)
+                self.assertEqual(gas.warm_addresses, {SPONSOR})
                 self.assertEqual(state, before)
 
     def test_local_verifier_failure_is_not_a_revert(self):
