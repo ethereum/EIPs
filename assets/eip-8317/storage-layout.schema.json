@@ -337,7 +337,6 @@
                     "maxItems": 2,
                     "description": "[hi, lo]: inclusive range of bit indices, decoded as an integer. hi MUST NOT be smaller than lo."
                 },
-                "signed": { "type": "boolean", "default": false, "description": "True if a 'bits' range is a two's complement signed integer." },
                 "type": { "type": "string", "description": "Identifier of an inplace type used to format the decoded value." },
                 "display": { "$ref": "#/$defs/displayAnnotation" }
             },
@@ -346,8 +345,6 @@
                 { "required": ["bit"], "not": { "required": ["bits"] } },
                 { "required": ["bits"], "not": { "required": ["bit"] } }
             ],
-            "if": { "required": ["bit"] },
-            "then": { "not": { "required": ["signed"] } },
             "additionalProperties": false
         },
 
