@@ -60,6 +60,13 @@
             "label": "uint48",
             "numberOfBytes": "6"
         },
+        "t_enum(LimitStatus)": {
+            "encoding": "inplace",
+            "decodeAs": "uint",
+            "enumValues": ["Disabled", "Active", "Frozen"],
+            "label": "enum LimitStatus",
+            "numberOfBytes": "1"
+        },
         "t_struct(SpendingLimit)": {
             "encoding": "inplace_struct",
             "label": "struct SpendingLimit",
@@ -110,6 +117,26 @@
                         "description": "Unix timestamp when the current spending window expires.",
                         "format": "date",
                         "params": { "encoding": "timestamp" }
+                    }
+                },
+                {
+                    "label": "status",
+                    "offset": 6,
+                    "slot": "2",
+                    "type": "t_enum(LimitStatus)",
+                    "source": "manual",
+                    "display": {
+                        "label": "Limit Status",
+                        "description": "Whether the spending limit is enforced. A frozen limit blocks all spending.",
+                        "template": [
+                            {
+                                "condition": { "==": [{ "var": "newValue" }, 2] },
+                                "value": "Spending is frozen (status was {oldValue})"
+                            },
+                            {
+                                "value": "Limit status changed from {oldValue} to {newValue}"
+                            }
+                        ]
                     }
                 }
             ]
