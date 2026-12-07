@@ -1,4 +1,10 @@
-{% assign eips=include.eips|split:"," %}
+{% assign eips = include.eips | split: "," %}
 {% for eipnum in eips %}
-  <a href="{{eipnum|strip|prepend:"eip-" }}">EIP-{{eipnum|strip}}</a>{% if forloop.last == false %}, {% endif %}
+  {% assign dependency_number = eipnum | strip %}
+  {% assign dependency = site.pages | where: "eip", dependency_number | first %}
+  {% assign prefix = "EIP" %}
+  {% if dependency.category == "ERC" %}
+    {% assign prefix = "ERC" %}
+  {% endif %}
+  <a href="eip-{{ dependency_number }}">{{ prefix }}-{{ dependency_number }}</a>{% unless forloop.last %}, {% endunless %}
 {% endfor %}
