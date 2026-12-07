@@ -229,6 +229,13 @@
                     "enum": ["uint", "int", "address", "bool", "bytes"],
                     "description": "For inplace types only: how the stored bytes are interpreted. The width comes from numberOfBytes."
                 },
+                "enumValues": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "description": "For inplace types with decodeAs 'uint' only: names of an enumeration's members, in order of their value starting at 0."
+                },
                 "label": {
                     "type": "string",
                     "description": "Human-readable type name as it appears in the source language (e.g. 'uint256', 'mapping(address => uint256)')."
@@ -295,6 +302,10 @@
                     "if": { "properties": { "encoding": { "const": "inplace" } }, "required": ["encoding"] },
                     "then": { "required": ["decodeAs"] },
                     "else": { "not": { "required": ["decodeAs"] } }
+                },
+                {
+                    "if": { "required": ["enumValues"] },
+                    "then": { "properties": { "decodeAs": { "const": "uint" } }, "required": ["decodeAs"] }
                 },
                 {
                     "if": { "properties": { "decodeAs": { "const": "address" } }, "required": ["decodeAs"] },
