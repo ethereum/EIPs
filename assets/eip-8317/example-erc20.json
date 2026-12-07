@@ -1,7 +1,7 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "Illustrative storage layout for an ERC-20 token, in the shape of solc --storage-layout output, with ERC-7730 display hints. Every entry is compiler-derived sequential storage, so 'source' and 'baseSlotDerivation' are omitted throughout. A placeholder code hash is used in 'context'; replace it with the hash of the deployed code. Because the file matches by code hash alone, it names no specific token.",
+    "$comment": "Illustrative storage layout for an ERC-20 token, inspired by solc --storage-layout output, with ERC-7730 display hints. Every entry is compiler-derived sequential storage, so 'source' and 'baseSlotDerivation' are omitted throughout. A placeholder code hash is used in 'context'; replace it with the hash of the deployed code. Because the file matches by code hash alone, it names no specific token.",
 
     "compiler": {
         "language": "Solidity",
