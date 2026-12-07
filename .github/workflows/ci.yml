@@ -165,7 +165,7 @@ jobs:
 
       - name: Lint
         uses: DavidAnson/markdownlint-cli2-action@f5cf187ef11bd3a68a127321b794aa252ff23019
-        if: steps.changed.outcome == 'success'
+        if: steps.changed.outcome == 'success' && env.CHANGED_FILES != ''
         with:
           command: config
           globs: |
