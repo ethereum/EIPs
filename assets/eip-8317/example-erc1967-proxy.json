@@ -1,7 +1,7 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "Storage layout of an ERC-1967 proxy. The slots are omitted: consumers compute them from 'role'. There is no compiler output for these slots, so the file is declared manually. A placeholder code hash is used in 'context'; replace it with the hash of the proxy's code.",
+    "$comment": "Excerpt showing only the ERC-1967 slots of a proxy. A complete file also describes every variable of the implementation. The slots are omitted: consumers compute them from 'role'. There is no compiler output for these slots, so the file is declared manually. A placeholder code hash is used in 'context'; replace it with the hash of the proxy's code.",
 
     "compiler": {
         "language": "manual"
