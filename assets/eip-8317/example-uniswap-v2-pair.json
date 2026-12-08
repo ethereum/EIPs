@@ -15,7 +15,6 @@
     "storage": [
         {
             "label": "totalSupply",
-            "offset": 0,
             "slot": "0",
             "type": "t_uint256",
             "display": {
@@ -26,7 +25,6 @@
         },
         {
             "label": "balanceOf",
-            "offset": 0,
             "slot": "1",
             "type": "t_mapping(t_address,t_uint256)",
             "display": {
@@ -38,7 +36,6 @@
         },
         {
             "label": "allowance",
-            "offset": 0,
             "slot": "2",
             "type": "t_mapping(t_address,t_mapping(t_address,t_uint256))",
             "display": {
@@ -50,13 +47,11 @@
         },
         {
             "label": "DOMAIN_SEPARATOR",
-            "offset": 0,
             "slot": "3",
             "type": "t_bytes32"
         },
         {
             "label": "nonces",
-            "offset": 0,
             "slot": "4",
             "type": "t_mapping(t_address,t_uint256)",
             "display": {
@@ -67,28 +62,24 @@
         },
         {
             "label": "factory",
-            "offset": 0,
             "slot": "5",
             "type": "t_address",
             "display": { "label": "Factory", "format": "addressName" }
         },
         {
             "label": "token0",
-            "offset": 0,
             "slot": "6",
             "type": "t_address",
             "display": { "label": "Token 0", "format": "addressName" }
         },
         {
             "label": "token1",
-            "offset": 0,
             "slot": "7",
             "type": "t_address",
             "display": { "label": "Token 1", "format": "addressName" }
         },
         {
             "label": "reserve0",
-            "offset": 0,
             "slot": "8",
             "type": "t_uint112",
             "display": {
@@ -137,28 +128,24 @@
         },
         {
             "label": "price0CumulativeLast",
-            "offset": 0,
             "slot": "9",
             "type": "t_uint256",
             "display": { "label": "Cumulative price of token 0", "format": "raw" }
         },
         {
             "label": "price1CumulativeLast",
-            "offset": 0,
             "slot": "10",
             "type": "t_uint256",
             "display": { "label": "Cumulative price of token 1", "format": "raw" }
         },
         {
             "label": "kLast",
-            "offset": 0,
             "slot": "11",
             "type": "t_uint256",
             "display": { "label": "Reserve product at last liquidity event", "format": "raw" }
         },
         {
             "label": "unlocked",
-            "offset": 0,
             "slot": "12",
             "type": "t_uint256",
             "display": { "label": "Reentrancy lock", "format": "raw" }

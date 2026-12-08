@@ -17,7 +17,6 @@
     "storage": [
         {
             "label": "implementation",
-            "offset": 0,
             "type": "t_address",
             "source": "manual",
             "baseSlotDerivation": { "scheme": "erc8042", "namespaceId": "org.zeppelinos.proxy.implementation" },
@@ -30,7 +29,6 @@
         },
         {
             "label": "admin",
-            "offset": 0,
             "type": "t_address",
             "source": "manual",
             "baseSlotDerivation": { "scheme": "erc8042", "namespaceId": "org.zeppelinos.proxy.admin" },
@@ -43,7 +41,6 @@
         },
         {
             "label": "_owner",
-            "offset": 0,
             "slot": "0",
             "type": "t_address",
             "display": {
@@ -53,7 +50,6 @@
         },
         {
             "label": "pauser",
-            "offset": 0,
             "slot": "1",
             "type": "t_address",
             "display": {
@@ -82,7 +78,6 @@
         },
         {
             "label": "blacklister",
-            "offset": 0,
             "slot": "2",
             "type": "t_address",
             "display": {
@@ -92,7 +87,6 @@
         },
         {
             "label": "_deprecatedBlacklisted",
-            "offset": 0,
             "slot": "3",
             "type": "t_mapping(t_address,t_bool)",
             "display": {
@@ -103,7 +97,6 @@
         },
         {
             "label": "name",
-            "offset": 0,
             "slot": "4",
             "type": "t_string_storage",
             "display": {
@@ -113,7 +106,6 @@
         },
         {
             "label": "symbol",
-            "offset": 0,
             "slot": "5",
             "type": "t_string_storage",
             "display": {
@@ -123,7 +115,6 @@
         },
         {
             "label": "decimals",
-            "offset": 0,
             "slot": "6",
             "type": "t_uint8",
             "display": {
@@ -133,7 +124,6 @@
         },
         {
             "label": "currency",
-            "offset": 0,
             "slot": "7",
             "type": "t_string_storage",
             "display": {
@@ -143,7 +133,6 @@
         },
         {
             "label": "masterMinter",
-            "offset": 0,
             "slot": "8",
             "type": "t_address",
             "display": {
@@ -163,7 +152,6 @@
         },
         {
             "label": "balanceAndBlacklistStates",
-            "offset": 0,
             "slot": "9",
             "type": "t_mapping(t_address,t_bitfield(BalanceAndBlacklistState))",
             "display": {
@@ -173,7 +161,6 @@
         },
         {
             "label": "allowed",
-            "offset": 0,
             "slot": "10",
             "type": "t_mapping(t_address,t_mapping(t_address,t_uint256))",
             "display": {
@@ -185,7 +172,6 @@
         },
         {
             "label": "totalSupply_",
-            "offset": 0,
             "slot": "11",
             "type": "t_uint256",
             "display": {
@@ -196,7 +182,6 @@
         },
         {
             "label": "minters",
-            "offset": 0,
             "slot": "12",
             "type": "t_mapping(t_address,t_bool)",
             "display": {
@@ -207,7 +192,6 @@
         },
         {
             "label": "minterAllowed",
-            "offset": 0,
             "slot": "13",
             "type": "t_mapping(t_address,t_uint256)",
             "display": {
@@ -219,7 +203,6 @@
         },
         {
             "label": "_rescuer",
-            "offset": 0,
             "slot": "14",
             "type": "t_address",
             "display": {
@@ -229,7 +212,6 @@
         },
         {
             "label": "_DEPRECATED_CACHED_DOMAIN_SEPARATOR",
-            "offset": 0,
             "slot": "15",
             "type": "t_bytes32",
             "display": {
@@ -239,7 +221,6 @@
         },
         {
             "label": "_authorizationStates",
-            "offset": 0,
             "slot": "16",
             "type": "t_mapping(t_address,t_mapping(t_bytes32,t_bool))",
             "display": {
@@ -250,7 +231,6 @@
         },
         {
             "label": "_permitNonces",
-            "offset": 0,
             "slot": "17",
             "type": "t_mapping(t_address,t_uint256)",
             "display": {
@@ -261,7 +241,6 @@
         },
         {
             "label": "_initializedVersion",
-            "offset": 0,
             "slot": "18",
             "type": "t_uint8",
             "display": {

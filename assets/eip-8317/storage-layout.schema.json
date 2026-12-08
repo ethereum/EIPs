@@ -138,7 +138,8 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 31,
-                    "description": "Byte offset within the storage slot where this entry begins, counted from the least significant byte."
+                    "default": 0,
+                    "description": "Byte offset within the storage slot where this entry begins, counted from the least significant byte. Defaults to 0."
                 },
                 "slot": {
                     "type": "string",
@@ -162,7 +163,7 @@
                     "$ref": "#/$defs/displayAnnotation"
                 }
             },
-            "required": ["label", "offset", "type"],
+            "required": ["label", "type"],
             "if": {
                 "required": ["baseSlotDerivation"],
                 "properties": {

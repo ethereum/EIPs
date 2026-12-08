@@ -15,7 +15,6 @@
     "storage": [
         {
             "label": "_owner",
-            "offset": 0,
             "slot": "0",
             "type": "t_address",
             "display": {
@@ -26,7 +25,6 @@
         },
         {
             "label": "spendingLimit",
-            "offset": 0,
             "slot": "112319066037093618069807655578501645787519347644613079360284539174630667485440",
             "type": "t_struct(SpendingLimit)",
             "source": "manual",
@@ -74,7 +72,6 @@
             "members": [
                 {
                     "label": "dailyLimit",
-                    "offset": 0,
                     "slot": "0",
                     "type": "t_uint256",
                     "source": "manual",
@@ -86,7 +83,6 @@
                 },
                 {
                     "label": "spentToday",
-                    "offset": 0,
                     "slot": "1",
                     "type": "t_uint256",
                     "source": "manual",
@@ -108,7 +104,6 @@
                 },
                 {
                     "label": "windowResetAt",
-                    "offset": 0,
                     "slot": "2",
                     "type": "t_uint48",
                     "source": "manual",

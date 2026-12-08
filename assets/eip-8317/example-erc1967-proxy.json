@@ -14,7 +14,6 @@
     "storage": [
         {
             "label": "implementation",
-            "offset": 0,
             "type": "t_address",
             "source": "manual",
             "baseSlotDerivation": { "scheme": "erc1967", "role": "implementation" },
@@ -27,7 +26,6 @@
         },
         {
             "label": "admin",
-            "offset": 0,
             "type": "t_address",
             "source": "manual",
             "baseSlotDerivation": { "scheme": "erc1967", "role": "admin" },
