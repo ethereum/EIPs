@@ -12,7 +12,8 @@ from pathlib import Path
 from encoding import (h, rlp, uint, transaction, transaction_parts, transaction_id,
                       encode_transaction, dependencies, normalize, FRAME_TX_TYPE, NATIVE, NATIVE_GAS,
                       signature_hash, validate_aggregate_transaction, NATIVE_PROOF_BYTES,
-                      PROOF_COMMIT_FLAG, PROOF_READ_FLAG, reply_for, wrappers_response, expect_error)
+                      PROOF_COMMIT_FLAG, provide_fixture_hash, aggregatable,
+                      reply_for, wrappers_response, expect_error)
 
 MAX_WRAPPER_BYTES = 2**21
 MAX_ANNOUNCEMENTS = 64
@@ -24,8 +25,15 @@ FIXTURE_MAX_AGGREGATED_DEPS = 256
 LEANVM_AGGREGATION_VERSION = 1
 
 
+def fixture_aggregate(complete):
+    # Supply the hash from a complete fixture, not a stripped-proof hashing rule.
+    aggregate = normalize(complete)
+    provide_fixture_hash(aggregate, transaction_id(complete))
+    return aggregate
+
+
 def make_wrapper(nonces=(0, 1), blob=False):
-    txs = sorted([normalize(transaction(n, blob)) for n in nonces], key=transaction_id)
+    txs = sorted([fixture_aggregate(transaction(n, blob)) for n in nonces], key=transaction_id)
     deps = sorted(set(d for tx in txs for d in dependencies(tx)))
     return [txs, deps, b"synthetic aggregate proof"]
 
@@ -77,14 +85,14 @@ def check_shape(item):
     assert len(deps) <= FIXTURE_MAX_AGGREGATED_DEPS, "aggregate capacity"
     assert isinstance(proof, bytes) and proof, "aggregate proof"
     assert len(proof) <= MAX_DEPENDENCY_PROOF_BYTES, "proof size"
-    hashes = [transaction_id(tx) for tx in txs]
-    assert hashes == sorted(set(hashes)), "transaction order"
     expected = set()
     for tx in txs:
         validate_aggregate_transaction(tx)
         assert dependencies(tx), "uncovered transaction"
         expected.update(dependencies(tx))
     assert deps == sorted(expected), "dependency union"
+    hashes = [transaction_id(tx) for tx in txs]
+    assert hashes == sorted(set(hashes)), "transaction order"
     assert len(rlp(item)) <= MAX_WRAPPER_BYTES, "wrapper size"
 
 
@@ -185,6 +193,7 @@ def main():
             "compact_response_rlp": rlp([7, [[h(rlp(item)), compact(item)]]]).hex(),
             "manifest_response_rlp": rlp([9, [manifest(item)]]).hex(),
             "pooled_transaction": transaction(2 if name == "mixed_blob" else 0, name == "mixed_blob").hex(),
+            "transaction_hashes": [transaction_id(tx).hex() for tx in item[0]],
         }
     announcement_vectors = [{"announcement_rlp": rlp(e).hex(), "wrapper_hash": e[1].hex()}
                             for e in announcements.values()]
@@ -217,15 +226,23 @@ def main():
     expect_error("response order", check_response, 7, requested, announcements, reply_for(7, items[:1] * 2))
     expect_error("response id", check_response, 7, requested, announcements, reply_for(8, items))
     expect_error("response hash", check_response, 7, requested, announcements, [7, [[bytes(32), items[0]]]])
-    # The proposed consensus hash survives stripping; the raw encoding hash does not.
+    # Complete-form hashes follow EIP-8141; aggregate hashes are explicit test inputs.
     raw = transaction()
     normal = normalize(raw)
-    assert transaction_id(raw) == transaction_id(normal)
+    assert transaction_id(normal) == transaction_id(raw)  # Supplied by the fixture adapter.
     assert h(raw) != h(normal)
     assert signature_hash(transaction_parts(raw)[0]) == signature_hash(transaction_parts(normal)[0])
     body, sidecar = transaction_parts(raw)
     body[3][0][5] = body[3][0][5][:64] + b"x" * NATIVE_PROOF_BYTES
-    assert normalize(encode_transaction(body, sidecar)) == normal
+    changed = encode_transaction(body, sidecar)
+    assert transaction_id(changed) != transaction_id(raw)
+    assert signature_hash(body) == signature_hash(transaction_parts(raw)[0])
+    assert normalize(changed) == normal
+    # The current stripped encoding cannot distinguish these complete witnesses.
+    # Do not silently choose an identity or claim this gap is resolved.
+    expect_error("ambiguous stripped transaction hash", fixture_aggregate, changed)
+    unknown = normalize(transaction(999))
+    expect_error("stripped transaction hash unavailable", transaction_id, unknown)
     assert len(dependencies(normal)) == 1  # Repeated claim, two stripped frames.
     assert isinstance(transaction_parts(normal)[0][3][0][5], list)
     # Omitted proof lengths determine the complete pooled size, including RLP prefixes.
@@ -247,14 +264,14 @@ def main():
     expect_error("encoding hash", check_response, 7, requested, announcements, wire, 1, wrong_cache)
     expect_error("wrapper length", reconstruct, compact(items[0]), 1, cache, len(rlp(compact(items[0]))))
     expect_error("wrapper length", reconstruct, items[0], 0, {}, MAX_WRAPPER_BYTES + 1)
-    # Nonaggregatable proofs bind the transaction hash; cell-proof variants only bind wire identity.
+    # Retained proofs affect witness_hash; cell-proof variants only bind wire identity.
     for raw, field, item in ((transaction(), "retained", items[0]), (transaction(2, True), "blob", items[1])):
-        body, sidecar = transaction_parts(normalize(raw))
+        body, sidecar = transaction_parts(raw)
         if field == "retained":
             body[3][2][5] = body[3][2][5][:64] + b"else"
         else:
             sidecar[2][0] = bytes([1]) * 48
-        changed = encode_transaction(body, sidecar)
+        changed = fixture_aggregate(encode_transaction(body, sidecar))
         assert (transaction_id(changed) == transaction_id(raw)) == (field == "blob")
         assert h(changed) != h(normalize(raw))
         # Compact reconstruction uses exact bytes, not pool equivalence.
@@ -275,7 +292,6 @@ def main():
         else:
             body[3][2][5] = [body[3][2][5][:64], 4]
         item[0][0] = encode_transaction(body, sidecar)
-        item[0].sort(key=transaction_id)
         expect_error(reason, check_shape, item)
     calls = []
     def invalid(item):
@@ -332,9 +348,9 @@ def check_followup_cases(items, announcements, requested):
     # This response exceeds 4 MiB plus framing but is below eth/RLPx limits.
     large = []
     for i in range(3):
-        body, sidecar = transaction_parts(normalize(transaction(100 + i)))
+        body, sidecar = transaction_parts(transaction(100 + i))
         body[3][2][5] = body[3][2][5][:64] + b"x" * 600_000
-        tx = encode_transaction(body, sidecar)
+        tx = fixture_aggregate(encode_transaction(body, sidecar))
         large.append([[tx], dependencies(tx), bytes([i]) * MAX_DEPENDENCY_PROOF_BYTES])
     large_announcements = {announce(w)[1]: announce(w) for w in large}
     reply = reply_for(12, large)
@@ -378,20 +394,30 @@ def check_followup_cases(items, announcements, requested):
     encoded = encode_transaction(body, sidecar)
     assert dependencies(encoded)[0][32:64] == signature_hash(transaction_parts(encoded)[0])
     assert dependencies(encoded) == dependencies(normalize(encoded))
-    # Readable and committed native proofs stay inline and affect the transaction hash.
-    for flag in (PROOF_READ_FLAG, PROOF_COMMIT_FLAG):
+    # Committed proofs remain inline and bind both hashes.
+    body, sidecar = transaction_parts(raw)
+    body[3][0][1] = uint(PROOF_COMMIT_FLAG, 1)
+    before = encode_transaction(body, sidecar)
+    normalized = normalize(before)
+    assert isinstance(transaction_parts(normalized)[0][3][0][5], bytes)
+    body[3][0][5] = body[3][0][5][:64] + b"z" * NATIVE_PROOF_BYTES
+    after = encode_transaction(body, sidecar)
+    assert transaction_id(before) != transaction_id(after)
+    assert signature_hash(transaction_parts(before)[0]) != signature_hash(body)
+    body[3][0][5] = [body[3][0][5][:64], NATIVE_PROOF_BYTES]
+    expect_error("nonaggregatable stripped frame", validate_aggregate_transaction,
+                 encode_transaction(body, sidecar))
+    for flag in (1, 2, 4, 16, 32, 255):
         body, sidecar = transaction_parts(raw)
         body[3][0][1] = uint(flag, 1)
-        before = encode_transaction(body, sidecar)
-        normalized = normalize(before)
-        assert isinstance(transaction_parts(normalized)[0][3][0][5], bytes)
-        body[3][0][5] = body[3][0][5][:64] + b"z" * NATIVE_PROOF_BYTES
-        after = encode_transaction(body, sidecar)
-        assert transaction_id(before) != transaction_id(after)
-        assert (signature_hash(transaction_parts(before)[0]) == signature_hash(body)) == (flag == PROOF_READ_FLAG)
-        body[3][0][5] = [body[3][0][5][:64], NATIVE_PROOF_BYTES]
-        expect_error("nonaggregatable stripped frame", validate_aggregate_transaction,
-                     encode_transaction(body, sidecar))
+        assert not aggregatable(body[3][0])
+        expect_error("proof frame flags", validate_aggregate_transaction,
+                     normalize(encode_transaction(body, sidecar)))
+    for gas, expected in ((13200, False), (13299, False), (13300, True), (13301, True)):
+        body, sidecar = transaction_parts(raw)
+        body[3][0][3][0] = uint(gas, 2)
+        assert aggregatable(body[3][0]) == expected
+        validate_aggregate_transaction(normalize(encode_transaction(body, sidecar)))
     # Empty blob LIST is canonical; empty byte string is malformed.
     body, sidecar = transaction_parts(items[1][0][0])
     sidecar[0] = b""
@@ -416,17 +442,17 @@ def check_followup_cases(items, announcements, requested):
     assert is_provider(True, True, mask)
 
 
-def proof_wrapper(deps, proof):
+def proof_wrapper(deps, proof, signature):
     assert len(deps) == 1 and deps[0][:32] == uint(0x10, 32)
     dep = deps[0]
     txs = []
     for nonce in (0, 1):
         # Explicit message preserves the already-proven claim. These transaction
         # envelopes test transport, not account authorization or execution.
-        frame = [4, 0, NATIVE, [NATIVE_GAS, 0], 0, [dep[64:] + dep[32:64], NATIVE_PROOF_BYTES]]
+        frame = [4, 0, NATIVE, [NATIVE_GAS, 0], 0, dep[64:] + dep[32:64] + signature]
         body = [82880, nonce, bytes(20), [frame], [1, 1], []]
         txs.append(encode_transaction(body, []))
-    return [sorted(txs, key=transaction_id), deps, proof]
+    return [sorted([fixture_aggregate(tx) for tx in txs], key=transaction_id), deps, proof], txs
 
 
 def generate_proof_vectors():
@@ -437,7 +463,8 @@ def generate_proof_vectors():
     seed = h(b"eip-8437 proof vector key")
     key = py_lean_pq.SphincsSecretKey.from_seed(seed)
     msg = h(b"eip-8437 proof vector message")
-    proof = py_lean_pq.aggregate(sphincs=[(key.public_key, msg, key.sign(msg))]).to_bytes()
+    signature = key.sign(msg)
+    proof = py_lean_pq.aggregate(sphincs=[(key.public_key, msg, signature)]).to_bytes()
     claims = [(key.public_key, msg)]
     py_lean_pq.Aggregate.from_bytes(proof, sphincs_claims=claims)
     offset = len(proof) // 2
@@ -450,7 +477,7 @@ def generate_proof_vectors():
     else:
         raise AssertionError("mutated proof verified")
     deps = [uint(0x10, 32) + msg + key.public_key]
-    item = proof_wrapper(deps, proof)
+    item, complete = proof_wrapper(deps, proof, signature)
     data = {
         "scope": "Genuine proof with proof-frame envelopes; not transaction-execution vectors.",
         "verifier": {
@@ -466,6 +493,7 @@ def generate_proof_vectors():
         "lean_sphincs_verifier_address": NATIVE.hex(),
         "proof_sha256": hashlib.sha256(proof).hexdigest(),
         "statement_triples": [d.hex() for d in deps],
+        "complete_transactions": [tx.hex() for tx in complete],
         "vectors": [
             {"name": "aggregate", "outcome": "proof-valid", "body": rlp(item).hex(), "announcement_rlp": rlp(announce(item)).hex()},
             {"name": "corrupted-proof", "outcome": "validation-failure", "of": "aggregate",
@@ -485,6 +513,13 @@ def check_proof_vectors():
     assert data["lean_sphincs_verifier_address"] == NATIVE.hex()
     assert [d.hex() for d in item[1]] == data["statement_triples"]
     assert hashlib.sha256(item[2]).hexdigest() == data["proof_sha256"]
+    txs = sorted([fixture_aggregate(bytes.fromhex(tx)) for tx in data["complete_transactions"]],
+                 key=transaction_id)
+    if "--write" in sys.argv:
+        assert sorted(item[0]) == sorted(txs)
+        item[0] = txs
+        valid["body"] = rlp(item).hex()
+    assert item[0] == txs
     check_shape(item)
     changed = bytearray(item[2])
     changed[mutated["proof_byte_offset"]] ^= mutated["xor"]

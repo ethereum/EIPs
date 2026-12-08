@@ -1,7 +1,7 @@
 """Pinned core fixture for EIP-8437 wire tests, not a core format specification.
 
-transaction_id() supplies this fixture's stable transaction hash; normalize() supplies
-its complete-to-aggregate conversion. See README.md for the pinned proposal.
+transaction_id() uses EIP-8141's hash for complete forms and explicit test inputs for
+stripped forms. normalize() supplies the core draft's conversion. See README.md.
 No execution or proof checks are performed here.
 """
 from hashlib import sha256
@@ -15,8 +15,9 @@ CELLS_PER_EXT_BLOB = 128
 SYNTHETIC_FRAME_GAS = 100000
 PROOF = 4
 PROOF_COMMIT_FLAG = 8
-PROOF_READ_FLAG = 16
 NATIVE_PROOF_BYTES = 7740
+# Test inputs only: stripped-proof witness_hash reconstruction is not specified.
+FIXTURE_TRANSACTION_HASHES = {}
 
 def h(data):
     return keccak.new(digest_bits=256, data=data).digest()
@@ -51,7 +52,7 @@ def versioned_hash(commitment):
 # LEANSPHINCS_VERIFIER at the pinned implementation revision; not assigned here.
 NATIVE = bytes.fromhex("00" * 18 + "81a3")
 CUSTOM = bytes.fromhex("22" * 20)
-# Warm verifier access (100) plus LEANSPHINCS verification (13200).
+# EIP-8141 040e94a4: warm protocol-verifier entry (100) plus verification (13200).
 NATIVE_GAS = 13300
 
 def transaction_body(nonce, commitments=()):
@@ -93,8 +94,20 @@ def transaction_parts(encoded):
     return body, sidecar
 
 def transaction_id(encoded):
-    # The core proposal's consensus transaction hash, not the wire-encoding hash.
-    return h(FRAME_TX_TYPE + rlp(transaction_parts(normalize(encoded))[0]))
+    body, _ = transaction_parts(encoded)
+    frames = [f for f in body[3] if int.from_bytes(f[0], "big") == PROOF]
+    if any(isinstance(f[5], list) for f in frames):
+        if encoded not in FIXTURE_TRANSACTION_HASHES:
+            raise ValueError("stripped transaction hash unavailable")
+        return FIXTURE_TRANSACTION_HASHES[encoded]
+    witness_hash = h(b"".join(h(f[5][64:]) for f in frames))
+    return h(FRAME_TX_TYPE + rlp([signature_hash(body), witness_hash]))
+
+def provide_fixture_hash(encoded, digest):
+    assert isinstance(digest, bytes) and len(digest) == 32
+    previous = FIXTURE_TRANSACTION_HASHES.get(encoded)
+    assert previous is None or previous == digest, "ambiguous stripped transaction hash"
+    FIXTURE_TRANSACTION_HASHES[encoded] = digest
 
 def aggregatable(frame):
     data = frame[5]
@@ -103,7 +116,7 @@ def aggregatable(frame):
     else:
         claim, proof_length = data[:64], len(data) - 64
     return (int.from_bytes(frame[0], "big") == PROOF and frame[2] == NATIVE
-            and not int.from_bytes(frame[1], "big") & (PROOF_COMMIT_FLAG | PROOF_READ_FLAG)
+            and int.from_bytes(frame[1], "big") == 0
             and len(claim) == 64 and proof_length == NATIVE_PROOF_BYTES
             and int.from_bytes(frame[3][0], "big") >= NATIVE_GAS)
 
@@ -150,6 +163,8 @@ def validate_aggregate_transaction(encoded):
     body, _ = transaction_parts(encoded)
     for frame in body[3]:
         assert isinstance(frame, list) and len(frame) == 6, "frame encoding"
+        if int.from_bytes(frame[0], "big") == PROOF:
+            assert int.from_bytes(frame[1], "big") & ~PROOF_COMMIT_FLAG == 0, "proof frame flags"
         data = frame[5]
         if aggregatable(frame):
             assert isinstance(data, list) and len(data) == 2, "stripped proof encoding"
