@@ -2,7 +2,8 @@
 
 The enclosing client validates ordinary EIP-8141 transaction authorization and
 journals access lists and frame receipts. Fork-specific gas prices and warmth
-at frame entry are inputs.
+at frame entry are inputs, and the enclosing client supplies the active fork's
+protocol verifier addresses in Context.protocol_verifiers.
 """
 
 import os
@@ -29,8 +30,12 @@ class RecoveryRevert(ValueError):
     """An execution check failed after the frame was admitted."""
 
 
-class OutOfGas(ValueError):
+class ExceptionalHalt(ValueError):
     """The frame halts exceptionally before committing any writes."""
+
+
+class OutOfGas(ExceptionalHalt):
+    """Insufficient frame gas causes an exceptional halt."""
 
 
 @dataclass
@@ -79,6 +84,7 @@ class Context:
     payer: Optional[bytes]  # Set by an earlier successful payment approval.
     reserved_targets: FrozenSet[bytes] = frozenset()  # Precompiles and system contracts.
     created_in_transaction: FrozenSet[bytes] = frozenset()  # Contract creations.
+    protocol_verifiers: FrozenSet[bytes] = frozenset()  # EIP-8141 protocol verifiers.
 
 
 def verify_seed_proof(request: bytes, proof: bytes) -> bool:
@@ -118,6 +124,9 @@ def recover(
     if len(frame_data) != REQUEST_PREFIX_BYTES + PROOF_BYTES:
         raise InvalidRecoveryFrame("invalid proof length")
     gas.charge(gas.access_cost(target))
+    if target in context.protocol_verifiers:
+        gas.execution = 0
+        raise ExceptionalHalt("protocol verifier target")
     if context.payer is None:
         raise RecoveryRevert("payment has not been approved")
 

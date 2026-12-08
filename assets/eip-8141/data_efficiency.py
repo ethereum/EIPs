@@ -25,6 +25,7 @@ TOKEN_ADDRESS = bytes.fromhex('66' * 20)
 PAYLOAD_LABELS = {
     'payload': 'Payload wrapper',
     'payload.chain_id': 'Chain ID',
+    'payload.nonce_keys': 'Nonce keys (empty)',
     'payload.nonce': 'Nonce',
     'payload.sender': 'Sender',
     'payload.frames': 'Frames wrapper',
@@ -47,7 +48,6 @@ FRAME_LABELS = {
     'claim.key': 'claim',
     'claim.msg': 'claim',
     'proof_length': 'proof length',
-    'proof_root': 'proof root',
 }
 
 
@@ -130,6 +130,7 @@ def example_transaction(extra_frames: Sequence[Frame] = ()) -> Transaction:
     return Transaction(
         payload=TransactionPayload(selector=0x01, data=BasicFrameTransactionPayload(
             chain_id=1,
+            nonce_keys=[],
             nonce=7,
             sender=SENDER_ADDRESS,
             frames=frames,

@@ -5,9 +5,9 @@ from remerkleable.progressive import ProgressiveList
 from remerkleable.tree import Hasher
 
 from ssz_types import (
-    FRAME_TX_TYPE, PROOF, PROOF_COMMIT_FLAG, VERIFY,
-    BasicFrame, BasicFrameReceipt, CommittedProofFrame, Frame, FrameGasAmounts, FrameReceipt,
-    FrameTransactionReceipt, ImplicitTargetFrame, Log, ProofClaim, ProofFrame, Receipt, Root, Transaction,
+    FRAME_TX_TYPE, PROOF, VERIFY,
+    BasicFrame, BasicFrameReceipt, Frame, FrameGasAmounts, FrameReceipt, FrameTransactionReceipt,
+    ImplicitTargetFrame, Log, ProofClaim, ProofFrame, Receipt, Transaction,
 )
 from tx_hashes import (
     compute_sig_hash, compute_tx_hash, keccak256, receipt_trie_value, transaction_trie_value,
@@ -15,7 +15,7 @@ from tx_hashes import (
 )
 from vectors import (
     SCENARIOS, SENDER_ADDRESS, VECTORS_PATH, VERIFIER_ADDRESS,
-    Proof, build_vectors, frame_transaction, proof_frame, sender_frame, to_hex, verify_frame,
+    Proof, Root, build_vectors, frame_transaction, proof_frame, sender_frame, to_hex, verify_frame,
 )
 
 
@@ -62,13 +62,18 @@ def test_vectors():
 
     by_name = {vector['name']: vector for vector in vectors}
 
-    # Replacing an uncommitted proof of the same length keeps the signature hash.
-    assert by_name['replace-uncommitted']['sigHash'] == by_name['mixed']['sigHash']
-    assert by_name['replace-uncommitted']['txHash'] != by_name['mixed']['txHash']
+    # Replacing a proof with another of the same length keeps the signature hash.
+    for name in ('replace-sighash-proof', 'replace-explicit-proof'):
+        assert by_name[name]['sigHash'] == by_name['mixed']['sigHash']
+        assert by_name[name]['txHash'] != by_name['mixed']['txHash']
 
-    # Replacing a committed proof changes it.
-    assert by_name['replace-committed']['sigHash'] != by_name['mixed']['sigHash']
-    assert by_name['replace-committed']['txHash'] != by_name['mixed']['txHash']
+    # Each replacement replaces the proof of the claim that its name says; a zero `msg` stands for the signature hash.
+    mixed = frame_transaction(**SCENARIOS['mixed'])
+    for name, sighash in (('replace-sighash-proof', True), ('replace-explicit-proof', False)):
+        tx = frame_transaction(**SCENARIOS[name])
+        frames = tx.payload.data().frames
+        replaced = [i for i, proof in enumerate(tx.proofs) if proof != mixed.proofs[i]]
+        assert [frames[i].data().claim.msg == bytes(32) for i in replaced] == [sighash]
 
 
 def test_partial():
@@ -99,12 +104,12 @@ def test_partial():
 def test_large_proof():
     # A proof of the size of a leanSPHINCS signature
     proof = bytes(i % 251 for i in range(7740))
-    tx = frame_transaction(proofs=[(1, 0, proof, False)])
+    tx = frame_transaction(proofs=[(1, 0, proof)])
     assert decode_transaction(bytes([FRAME_TX_TYPE]) + tx.encode_bytes()) == tx
     assert tx.payload.data().frames[0].data().proof_length == 7740
 
     # Only the length of the proof is signed.
-    other_tx = frame_transaction(proofs=[(1, 0, bytes(7740), False)])
+    other_tx = frame_transaction(proofs=[(1, 0, bytes(7740))])
     assert compute_sig_hash(other_tx) == compute_sig_hash(tx)
     assert compute_tx_hash(other_tx) != compute_tx_hash(tx)
 
@@ -149,27 +154,14 @@ def test_ssz_form():
         verify_frame(), sender_frame(),
     ], []))
 
-    # A proof frame's option follows from `PROOF_COMMIT_FLAG`.
-    assert refuses(with_frames([
-        Frame(selector=0x03, data=ProofFrame(mode=PROOF, flags=PROOF_COMMIT_FLAG, **proof_fields)),
-        verify_frame(), sender_frame(),
-    ], [proof]))
-    assert refuses(with_frames([
-        Frame(selector=0x04, data=CommittedProofFrame(
-            mode=PROOF, flags=0, proof_root=Proof(proof).hash_tree_root(), **proof_fields,
-        )),
-        verify_frame(), sender_frame(),
-    ], [proof]))
-
-    # `proofs` has one element per proof frame, of the frame's length and, if committed, root.
-    frames = [proof_frame(1, 3, proof), proof_frame(2, 3, proof, committed=True), verify_frame(), sender_frame()]
+    # `proofs` has one element per proof frame, of the frame's length.
+    frames = [proof_frame(1, 3, proof), proof_frame(2, 3, proof), verify_frame(), sender_frame()]
     assert not refuses(with_frames(frames, [proof, proof]))
     assert refuses(with_frames(frames, [proof]))
     assert refuses(with_frames(frames, [proof, proof, proof]))
     assert refuses(with_frames(frames, [proof + b'\x00', proof]))
     assert refuses(with_frames(frames, [proof[:1], proof]))
     assert refuses(with_frames(frames, [proof, proof + b'\x00']))
-    assert refuses(with_frames(frames, [proof, bytes.fromhex('0002')]))
     assert not refuses(with_frames(frames, [bytes.fromhex('0002'), proof]))
 
     # Proof frames lead the frame list.

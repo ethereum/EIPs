@@ -12,11 +12,8 @@ VERIFY = 1
 SENDER = 2
 PROOF = 3
 
-PROOF_COMMIT_FLAG = uint8(0x8)
-
 ExecutionAddress = ByteVector(hash=Hasher.keccak256)[20]
 Hash32 = Bytes32(hash=Hasher.keccak256)
-Root = Bytes32(hash=Hasher.keccak256)
 VersionedHash = Bytes32(hash=Hasher.keccak256)
 
 
@@ -56,21 +53,10 @@ class ProofFrame(ProgressiveContainer(active_fields=[1, 1, 1, 1, 0, 0, 1, 1], ha
     proof_length: uint32
 
 
-class CommittedProofFrame(ProgressiveContainer(active_fields=[1, 1, 1, 1, 0, 0, 1, 1, 1], hash=Hasher.keccak256)):
-    mode: uint8
-    flags: uint8
-    target: ExecutionAddress
-    limits: FrameGasAmounts
-    claim: ProofClaim
-    proof_length: uint32
-    proof_root: Root
-
-
 class Frame(CompatibleUnion({
     0x01: BasicFrame,
     0x02: ImplicitTargetFrame,
     0x03: ProofFrame,
-    0x04: CommittedProofFrame,
 }, hash=Hasher.keccak256)):
     pass
 
@@ -80,8 +66,9 @@ class FrameTxFees(ProgressiveContainer(active_fields=[1] * 2, hash=Hasher.keccak
     max_priority_fee_per_gas: uint256
 
 
-class BasicFrameTransactionPayload(ProgressiveContainer(active_fields=[1] * 6, hash=Hasher.keccak256)):
+class BasicFrameTransactionPayload(ProgressiveContainer(active_fields=[1] * 7, hash=Hasher.keccak256)):
     chain_id: uint256
+    nonce_keys: ProgressiveList(hash=Hasher.keccak256)[uint256]
     nonce: uint64
     sender: ExecutionAddress
     frames: ProgressiveList(hash=Hasher.keccak256)[Frame]
