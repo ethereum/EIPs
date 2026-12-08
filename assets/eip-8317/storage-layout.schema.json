@@ -400,7 +400,7 @@
                 },
                 "keyFormats": {
                     "type": "array",
-                    "description": "Array of formatters applied to mapping keys or array indices before they are embedded in label. keyFormats[0] applies to {key[0]}/{index[0]}, and so on.",
+                    "description": "Array of formatters applied to mapping keys before they are embedded in label. keyFormats[0] applies to {key[0]}, and so on. Array indices are shown as plain decimal numbers.",
                     "items": {
                         "type": "object",
                         "properties": {
