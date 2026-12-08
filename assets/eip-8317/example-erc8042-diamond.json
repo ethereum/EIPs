@@ -16,7 +16,6 @@
         {
             "label": "diamondStorage",
             "type": "t_struct(DiamondStorage)",
-            "source": "manual",
             "baseSlotDerivation": {
                 "scheme": "keccak256",
                 "namespaceId": "diamond.storage.Example"
@@ -44,7 +43,6 @@
                     "label": "facetAddress",
                     "slot": "0",
                     "type": "t_address",
-                    "source": "manual",
                     "display": {
                         "label": "Facet Address",
                         "format": "addressName"

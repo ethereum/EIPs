@@ -15,7 +15,6 @@
         {
             "label": "implementation",
             "type": "t_address",
-            "source": "manual",
             "baseSlotDerivation": { "scheme": "erc1967", "role": "implementation" },
             "display": {
                 "label": "Implementation",
@@ -27,7 +26,6 @@
         {
             "label": "admin",
             "type": "t_address",
-            "source": "manual",
             "baseSlotDerivation": { "scheme": "erc1967", "role": "admin" },
             "display": {
                 "label": "Proxy admin",

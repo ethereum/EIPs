@@ -25,9 +25,7 @@
         },
         {
             "label": "spendingLimit",
-            "slot": "112319066037093618069807655578501645787519347644613079360284539174630667485440",
             "type": "t_struct(SpendingLimit)",
-            "source": "manual",
             "baseSlotDerivation": {
                 "scheme": "erc7201",
                 "namespaceId": "erc7702delegate.storage.SpendingLimit"
@@ -74,7 +72,6 @@
                     "label": "dailyLimit",
                     "slot": "0",
                     "type": "t_uint256",
-                    "source": "manual",
                     "display": {
                         "label": "Daily Limit",
                         "description": "Maximum amount that may be spent in a 24-hour window.",
@@ -85,7 +82,6 @@
                     "label": "spentToday",
                     "slot": "1",
                     "type": "t_uint256",
-                    "source": "manual",
                     "display": {
                         "label": "Spent Today",
                         "description": "Cumulative amount spent within the current 24-hour window.",
@@ -106,7 +102,6 @@
                     "label": "windowResetAt",
                     "slot": "2",
                     "type": "t_uint48",
-                    "source": "manual",
                     "display": {
                         "label": "Window Resets At",
                         "description": "Unix timestamp when the current spending window expires.",
@@ -119,7 +114,6 @@
                     "offset": 6,
                     "slot": "2",
                     "type": "t_enum(LimitStatus)",
-                    "source": "manual",
                     "display": {
                         "label": "Limit Status",
                         "description": "Whether the spending limit is enforced. A frozen limit blocks all spending.",

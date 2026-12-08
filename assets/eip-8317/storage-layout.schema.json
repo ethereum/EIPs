@@ -23,7 +23,7 @@
             "title": "Compiler information",
             "type": "object",
             "description": "Identifies the source language and compiler used to produce this storage layout. Used to select the correct slot derivation formula.",
-            "if": { "properties": { "language": { "const": "Vyper" } }, "required": ["language"] },
+            "if": { "properties": { "language": { "enum": ["Solidity", "Vyper"] } }, "required": ["language"] },
             "then": { "required": ["version"] },
             "properties": {
                 "language": {
@@ -33,7 +33,7 @@
                 },
                 "version": {
                     "type": "string",
-                    "description": "Compiler version string (e.g. '0.8.24'). Required for Vyper, where it selects the derivation formulas."
+                    "description": "Compiler version string (e.g. '0.8.24'). Required for Solidity and Vyper, not for manual. For Vyper it selects the derivation formulas."
                 },
                 "settings": {
                     "type": "object",
@@ -144,17 +144,11 @@
                 "slot": {
                     "type": "string",
                     "pattern": "^(0|[1-9][0-9]*)$",
-                    "description": "Storage slot as a decimal string. For struct members, relative to the struct's base slot. For mappings and dynamic arrays, the base slot used to derive child slots. REQUIRED unless baseSlotDerivation.scheme is 'erc1967', 'erc7201' or 'keccak256', in which case consumers compute it; if present it MUST equal the computed value."
+                    "description": "Storage slot as a decimal string. For struct members, relative to the struct's base slot. For mappings and dynamic arrays, the base slot used to derive child slots. REQUIRED, except when baseSlotDerivation.scheme is 'erc1967', 'erc7201' or 'keccak256', in which case it MUST be omitted and consumers compute it."
                 },
                 "type": {
                     "type": "string",
                     "description": "Type identifier referencing an entry in the file's 'types' object."
-                },
-                "source": {
-                    "type": "string",
-                    "enum": ["compiler", "manual"],
-                    "default": "compiler",
-                    "description": "'compiler' (default): slot/offset were emitted by the compiler named in compiler.language from verifiable source code. 'manual': the file author declared slot directly."
                 },
                 "baseSlotDerivation": {
                     "$ref": "#/$defs/baseSlotDerivation"
@@ -175,7 +169,7 @@
                     }
                 }
             },
-            "then": {},
+            "then": { "not": { "required": ["slot"] } },
             "else": { "required": ["slot"] },
             "additionalProperties": false
         },
@@ -197,22 +191,18 @@
                 "namespaceId": {
                     "type": "string",
                     "description": "Required for 'erc7201' and 'keccak256': the namespace id string the scheme hashes. Whitespace is not allowed for 'erc7201'; 'keccak256' ids must be printable ASCII."
-                },
-                "formula": {
-                    "type": "string",
-                    "description": "Required for 'custom': free-text, non-machine-verified description of how 'slot' was computed."
                 }
             },
             "required": ["scheme"],
             "allOf": [
                 { "if": { "properties": { "scheme": { "const": "erc1967" } }, "required": ["scheme"] },
-                  "then": { "required": ["role"], "not": { "anyOf": [{ "required": ["namespaceId"] }, { "required": ["formula"] }] } } },
+                  "then": { "required": ["role"], "not": { "required": ["namespaceId"] } } },
                 { "if": { "properties": { "scheme": { "const": "erc7201" } }, "required": ["scheme"] },
-                  "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[^\\s]+$" } }, "not": { "anyOf": [{ "required": ["role"] }, { "required": ["formula"] }] } } },
+                  "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[^\\s]+$" } }, "not": { "required": ["role"] } } },
                 { "if": { "properties": { "scheme": { "const": "keccak256" } }, "required": ["scheme"] },
-                  "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[ -~]+$" } }, "not": { "anyOf": [{ "required": ["role"] }, { "required": ["formula"] }] } } },
+                  "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[ -~]+$" } }, "not": { "required": ["role"] } } },
                 { "if": { "properties": { "scheme": { "const": "custom" } }, "required": ["scheme"] },
-                  "then": { "required": ["formula"], "not": { "anyOf": [{ "required": ["role"] }, { "required": ["namespaceId"] }] } } }
+                  "then": { "not": { "anyOf": [{ "required": ["role"] }, { "required": ["namespaceId"] }] } } }
             ],
             "additionalProperties": false
         },
@@ -345,7 +335,7 @@
                     "items": { "type": "integer", "minimum": 0, "maximum": 255 },
                     "minItems": 2,
                     "maxItems": 2,
-                    "description": "[hi, lo]: inclusive range of bit indices, decoded as an integer. hi MUST NOT be smaller than lo."
+                    "description": "[hi, lo]: inclusive range of bit indices, decoded as an integer. hi MUST be bigger than lo. A single bit is described by 'bit'."
                 },
                 "type": { "type": "string", "description": "Identifier of an inplace type used to format the decoded value." },
                 "display": { "$ref": "#/$defs/displayAnnotation" }

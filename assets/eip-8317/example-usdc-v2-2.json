@@ -18,7 +18,6 @@
         {
             "label": "implementation",
             "type": "t_address",
-            "source": "manual",
             "baseSlotDerivation": { "scheme": "keccak256", "namespaceId": "org.zeppelinos.proxy.implementation" },
             "display": {
                 "label": "Implementation",
@@ -30,7 +29,6 @@
         {
             "label": "admin",
             "type": "t_address",
-            "source": "manual",
             "baseSlotDerivation": { "scheme": "keccak256", "namespaceId": "org.zeppelinos.proxy.admin" },
             "display": {
                 "label": "Proxy admin",
