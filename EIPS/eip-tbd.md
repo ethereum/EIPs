@@ -2,7 +2,7 @@
 title: Common Signature Representations
 description: Provides general guidelines for the representation of signatures and public keys for newly introduced signing algorithms
 author: James Kempton (@SirSpudlington)
-discussions-to: TBD
+discussions-to: https://ethereum-magicians.org/t/30689
 status: Draft
 type: Informational
 created: 2026-12-06
