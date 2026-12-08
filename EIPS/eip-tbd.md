@@ -56,7 +56,7 @@ An abstracted public key type that a detached signature can verify against.
 ### Public Key fingerprints
 
 When calculating the fingerprint of a public key, implementations SHOULD take the hash of serialized `PublicKey`
-object, including it's algorithm type prefix. e.g. `keccak256(public_key)`
+object, including its algorithm type prefix. e.g. `keccak256(serialize(public_key))`
 
 ## Rationale
 
@@ -69,14 +69,13 @@ attempted this to limited success.
 ### Algorithm IDs < 127
 
 For implementation simplicity, the algorithm ID is described here as a single byte, however, it should be expected
-that Ethereum may use more than 126 algorithms throughout its lifetime. Therefore, the most significant bit of the
+that Ethereum may use more than 127 algorithms throughout its lifetime. Therefore, the most significant bit of the
 ID is reserved for future compatibility with a potential migration to ULEB128.
 
 ### Fingerprints over address
 
 Addresses are also heavily related to on-chain state. As fingerprints do not necessarily relate to an account, the full 32 byte
-hash is used to make fingerprints clearly different from addresses. It also provides a higher preimage and birthday attack
-resistance from the 80 bits of security to 128 bits with a quantum advisary.
+hash is used to make fingerprints clearly different from addresses. It also provides a higher preimage resistance.
 
 ## Security Considerations
 
