@@ -23,6 +23,8 @@
             "title": "Compiler information",
             "type": "object",
             "description": "Identifies the source language and compiler used to produce this storage layout. Used to select the correct slot derivation formula.",
+            "if": { "properties": { "language": { "const": "Vyper" } }, "required": ["language"] },
+            "then": { "required": ["version"] },
             "properties": {
                 "language": {
                     "type": "string",
@@ -31,7 +33,7 @@
                 },
                 "version": {
                     "type": "string",
-                    "description": "Compiler version string (e.g. '0.8.24'). Informative only."
+                    "description": "Compiler version string (e.g. '0.8.24'). Required for Vyper, where it selects the derivation formulas."
                 },
                 "settings": {
                     "type": "object",
