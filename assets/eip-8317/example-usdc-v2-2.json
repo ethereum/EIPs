@@ -1,7 +1,7 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "The storage layout of the USDC proxy: the proxy's own two slots, followed by every variable of FiatTokenV2_2 (the implementation behind it), solc 0.6.12. All entries are in the storage of the account the file is applied to, which is the proxy. USDC uses the ZeppelinOS proxy, whose slots are keccak256 of a fixed string and are therefore described with the erc8042 scheme. FiatTokenV2_2 stores each account's balance in the lower 255 bits of the mapping value and a blacklist flag in the highest bit, so the mapping value is a bitfield.",
+    "$comment": "The storage layout of the USDC proxy: the proxy's own two slots, followed by every variable of FiatTokenV2_2 (the implementation behind it), solc 0.6.12. All entries are in the storage of the account the file is applied to, which is the proxy. USDC uses the ZeppelinOS proxy, whose slots are keccak256 of a fixed string and are therefore described with the keccak256 scheme. FiatTokenV2_2 stores each account's balance in the lower 255 bits of the mapping value and a blacklist flag in the highest bit, so the mapping value is a bitfield.",
 
     "compiler": {
         "language": "Solidity",
@@ -19,7 +19,7 @@
             "label": "implementation",
             "type": "t_address",
             "source": "manual",
-            "baseSlotDerivation": { "scheme": "erc8042", "namespaceId": "org.zeppelinos.proxy.implementation" },
+            "baseSlotDerivation": { "scheme": "keccak256", "namespaceId": "org.zeppelinos.proxy.implementation" },
             "display": {
                 "label": "Implementation",
                 "description": "The contract that this proxy delegates calls to.",
@@ -31,7 +31,7 @@
             "label": "admin",
             "type": "t_address",
             "source": "manual",
-            "baseSlotDerivation": { "scheme": "erc8042", "namespaceId": "org.zeppelinos.proxy.admin" },
+            "baseSlotDerivation": { "scheme": "keccak256", "namespaceId": "org.zeppelinos.proxy.admin" },
             "display": {
                 "label": "Proxy admin",
                 "description": "The account allowed to upgrade this proxy.",

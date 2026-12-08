@@ -144,7 +144,7 @@
                 "slot": {
                     "type": "string",
                     "pattern": "^(0|[1-9][0-9]*)$",
-                    "description": "Storage slot as a decimal string. For struct members, relative to the struct's base slot. For mappings and dynamic arrays, the base slot used to derive child slots. REQUIRED unless baseSlotDerivation.scheme is 'erc1967', 'erc7201' or 'erc8042', in which case consumers compute it; if present it MUST equal the computed value."
+                    "description": "Storage slot as a decimal string. For struct members, relative to the struct's base slot. For mappings and dynamic arrays, the base slot used to derive child slots. REQUIRED unless baseSlotDerivation.scheme is 'erc1967', 'erc7201' or 'keccak256', in which case consumers compute it; if present it MUST equal the computed value."
                 },
                 "type": {
                     "type": "string",
@@ -170,7 +170,7 @@
                     "baseSlotDerivation": {
                         "required": ["scheme"],
                         "properties": {
-                            "scheme": { "enum": ["erc1967", "erc7201", "erc8042"] }
+                            "scheme": { "enum": ["erc1967", "erc7201", "keccak256"] }
                         }
                     }
                 }
@@ -187,7 +187,7 @@
             "properties": {
                 "scheme": {
                     "type": "string",
-                    "enum": ["erc1967", "erc7201", "erc8042", "custom"]
+                    "enum": ["erc1967", "erc7201", "keccak256", "custom"]
                 },
                 "role": {
                     "type": "string",
@@ -196,7 +196,7 @@
                 },
                 "namespaceId": {
                     "type": "string",
-                    "description": "Required for 'erc7201' and 'erc8042': the namespace id string the scheme hashes. Whitespace is not allowed for 'erc7201'; 'erc8042' ids must be printable ASCII."
+                    "description": "Required for 'erc7201' and 'keccak256': the namespace id string the scheme hashes. Whitespace is not allowed for 'erc7201'; 'keccak256' ids must be printable ASCII."
                 },
                 "formula": {
                     "type": "string",
@@ -209,7 +209,7 @@
                   "then": { "required": ["role"], "not": { "anyOf": [{ "required": ["namespaceId"] }, { "required": ["formula"] }] } } },
                 { "if": { "properties": { "scheme": { "const": "erc7201" } }, "required": ["scheme"] },
                   "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[^\\s]+$" } }, "not": { "anyOf": [{ "required": ["role"] }, { "required": ["formula"] }] } } },
-                { "if": { "properties": { "scheme": { "const": "erc8042" } }, "required": ["scheme"] },
+                { "if": { "properties": { "scheme": { "const": "keccak256" } }, "required": ["scheme"] },
                   "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[ -~]+$" } }, "not": { "anyOf": [{ "required": ["role"] }, { "required": ["formula"] }] } } },
                 { "if": { "properties": { "scheme": { "const": "custom" } }, "required": ["scheme"] },
                   "then": { "required": ["formula"], "not": { "anyOf": [{ "required": ["role"] }, { "required": ["namespaceId"] }] } } }

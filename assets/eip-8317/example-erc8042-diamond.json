@@ -18,7 +18,7 @@
             "type": "t_struct(DiamondStorage)",
             "source": "manual",
             "baseSlotDerivation": {
-                "scheme": "erc8042",
+                "scheme": "keccak256",
                 "namespaceId": "diamond.storage.Example"
             },
             "display": {
