@@ -228,8 +228,8 @@
                 },
                 "decodeAs": {
                     "type": "string",
-                    "enum": ["uint", "int", "address", "bool", "bytes"],
-                    "description": "For inplace types only: how the stored bytes are interpreted. The width comes from numberOfBytes."
+                    "enum": ["uint", "int", "address", "bool", "bytes", "string"],
+                    "description": "For inplace and bytes encodings: how the stored bytes are interpreted. For inplace, the width comes from numberOfBytes."
                 },
                 "enumValues": {
                     "type": "array",
@@ -302,8 +302,15 @@
                 },
                 {
                     "if": { "properties": { "encoding": { "const": "inplace" } }, "required": ["encoding"] },
-                    "then": { "required": ["decodeAs"] },
-                    "else": { "not": { "required": ["decodeAs"] } }
+                    "then": { "required": ["decodeAs"], "properties": { "decodeAs": { "enum": ["uint", "int", "address", "bool", "bytes"] } } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "bytes" } }, "required": ["encoding"] },
+                    "then": { "required": ["decodeAs"], "properties": { "decodeAs": { "enum": ["string", "bytes"] } } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "not": { "enum": ["inplace", "bytes"] } } }, "required": ["encoding"] },
+                    "then": { "not": { "required": ["decodeAs"] } }
                 },
                 {
                     "if": { "required": ["enumValues"] },
@@ -318,7 +325,7 @@
                     "then": { "properties": { "numberOfBytes": { "const": "1" } } }
                 },
                 {
-                    "if": { "properties": { "decodeAs": { "enum": ["uint", "int", "bytes"] } }, "required": ["decodeAs"] },
+                    "if": { "properties": { "encoding": { "const": "inplace" }, "decodeAs": { "enum": ["uint", "int", "bytes"] } }, "required": ["encoding", "decodeAs"] },
                     "then": { "properties": { "numberOfBytes": { "pattern": "^([1-9]|[12][0-9]|3[0-2])$" } } }
                 }
             ],

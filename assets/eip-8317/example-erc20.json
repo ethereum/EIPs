@@ -119,6 +119,7 @@
         },
         "t_string_storage": {
             "encoding": "bytes",
+            "decodeAs": "string",
             "label": "string",
             "numberOfBytes": "32"
         },

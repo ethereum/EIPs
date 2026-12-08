@@ -277,7 +277,7 @@
         "t_uint256": { "encoding": "inplace", "decodeAs": "uint", "label": "uint256", "numberOfBytes": "32" },
         "t_uint8": { "encoding": "inplace", "decodeAs": "uint", "label": "uint8", "numberOfBytes": "1" },
         "t_bytes32": { "encoding": "inplace", "decodeAs": "bytes", "label": "bytes32", "numberOfBytes": "32" },
-        "t_string_storage": { "encoding": "bytes", "label": "string", "numberOfBytes": "32" },
+        "t_string_storage": { "encoding": "bytes", "decodeAs": "string", "label": "string", "numberOfBytes": "32" },
         "t_mapping(t_address,t_bool)": {
             "encoding": "mapping",
             "key": "t_address",
