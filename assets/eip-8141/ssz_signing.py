@@ -1,5 +1,3 @@
-# The signature scheme of EIP-6493, as its specification has it.
-
 from typing import Any
 
 from remerkleable.byte_arrays import Bytes1, Bytes4, Bytes32

@@ -25,8 +25,6 @@ def receipt_trie_value(receipt: Receipt) -> bytes:
 
 
 def validate_ssz_form(tx: Transaction, tx_payload: bytes):
-    # The rules that tie a `Transaction` to the EIP-2718 `TransactionPayload` it was decoded from,
-    # its frames to their options, and its proofs to their frames.
     assert tx.encode_bytes() == tx_payload
 
     frames = [frame.data() for frame in tx.payload.data().frames]
@@ -34,6 +32,5 @@ def validate_ssz_form(tx: Transaction, tx_payload: bytes):
     for i, frame in enumerate(frames):
         assert isinstance(frame, ProofFrame) == (frame.mode == PROOF)
         if frame.mode == PROOF:
-            # Proof frames lead the frame list, so `tx.proofs[i]` is the proof of `tx.frames[i]`.
             assert i == 0 or frames[i - 1].mode == PROOF
             assert len(tx.proofs[i]) == frame.proof_length

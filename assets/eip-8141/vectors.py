@@ -1,5 +1,3 @@
-# The scenarios of `transaction-hash-vectors.json`. Running this file writes the vectors.
-
 import json
 from os import path as os_path
 from typing import Any, Sequence
@@ -64,18 +62,14 @@ EMPTY_PROOF = (1, 0, b'')
 SIGHASH_PROOF = (1, 0, bytes.fromhex('0001'))
 EXPLICIT_PROOF = (2, 3, bytes.fromhex('0002'))
 
+MIXED = dict(proofs=[SIGHASH_PROOF, EXPLICIT_PROOF], blob_versioned_hashes=[BLOB_VERSIONED_HASH])
+
 SCENARIOS = {
     'no-proofs': dict(proofs=[]),
     'empty-proof': dict(proofs=[EMPTY_PROOF]),
-    'mixed': dict(proofs=[SIGHASH_PROOF, EXPLICIT_PROOF], blob_versioned_hashes=[BLOB_VERSIONED_HASH]),
-    'replace-sighash-proof': dict(
-        proofs=[(1, 0, bytes.fromhex('0002')), EXPLICIT_PROOF],
-        blob_versioned_hashes=[BLOB_VERSIONED_HASH],
-    ),
-    'replace-explicit-proof': dict(
-        proofs=[SIGHASH_PROOF, (2, 3, bytes.fromhex('0001'))],
-        blob_versioned_hashes=[BLOB_VERSIONED_HASH],
-    ),
+    'mixed': MIXED,
+    'replace-sighash-proof': {**MIXED, 'proofs': [(1, 0, bytes.fromhex('0002')), EXPLICIT_PROOF]},
+    'replace-explicit-proof': {**MIXED, 'proofs': [SIGHASH_PROOF, (2, 3, bytes.fromhex('0001'))]},
 }
 
 
@@ -98,14 +92,6 @@ def to_hex(data: bytes) -> str:
     return '0x' + bytes(data).hex()
 
 
-def signing_preimage(tx: Any) -> bytes:
-    signing_data = SigningData(
-        object_root=tx.payload.hash_tree_root(),
-        domain=Domain(DOMAIN_FRAME_TX + b'\x00' * 28),
-    )
-    return SSZ_SIGNING_PREFIXES[Hasher.keccak256] + signing_data.encode_bytes()
-
-
 def make_vector(name: str, tx: Any) -> dict:
     return {
         'name': name,
@@ -120,9 +106,9 @@ def make_vector(name: str, tx: Any) -> dict:
 
 
 def make_partial(tx: Any) -> dict:
-    # The inputs for the transaction hash when the first proof is available only by its root.
+    signing_data = SigningData(object_root=tx.payload.hash_tree_root(), domain=Domain(DOMAIN_FRAME_TX + b'\x00' * 28))
     return {
-        'signingPreimage': to_hex(signing_preimage(tx)),
+        'signingPreimage': to_hex(SSZ_SIGNING_PREFIXES[Hasher.keccak256] + signing_data.encode_bytes()),
         'proofInputs': [
             {'root': to_hex(tx.proofs[0].hash_tree_root())},
             *({'proof': to_hex(proof)} for proof in list(tx.proofs)[1:]),

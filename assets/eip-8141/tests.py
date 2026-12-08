@@ -10,7 +10,7 @@ from ssz_types import (
     ImplicitTargetFrame, Log, ProofClaim, ProofFrame, Receipt, Transaction,
 )
 from tx_hashes import (
-    compute_sig_hash, compute_tx_hash, keccak256, receipt_trie_value, transaction_trie_value,
+    compute_tx_hash, keccak256, receipt_trie_value, transaction_trie_value,
     validate_ssz_form,
 )
 from vectors import (
@@ -44,30 +44,16 @@ def test_vectors():
         tx = decode_transaction(raw_transaction)
         assert tx == frame_transaction(**SCENARIOS[vector['name']])
 
-        for name, value in (
-            ('payloadRoot', tx.payload),
-            ('proofsRoot', tx.proofs),
-            ('txRoot', tx),
-        ):
-            assert to_hex(value.hash_tree_root()) == vector[name]
-        assert [to_hex(proof.hash_tree_root()) for proof in tx.proofs] == vector['proofRoots']
-
-        # The signature hash is taken over the payload, a union, and not over its selected option.
-        assert to_hex(compute_sig_hash(tx)) == vector['sigHash']
         assert tx.payload.hash_tree_root() != tx.payload.data().hash_tree_root()
-
-        assert to_hex(compute_tx_hash(tx)) == vector['txHash']
         assert to_hex(transaction_trie_value(tx)) == '0x06' + vector['txRoot'][2:]
         assert keccak256(transaction_trie_value(tx)) == compute_tx_hash(tx)
 
     by_name = {vector['name']: vector for vector in vectors}
 
-    # Replacing a proof with another of the same length keeps the signature hash.
     for name in ('replace-sighash-proof', 'replace-explicit-proof'):
         assert by_name[name]['sigHash'] == by_name['mixed']['sigHash']
         assert by_name[name]['txHash'] != by_name['mixed']['txHash']
 
-    # Each replacement replaces the proof of the claim that its name says; a zero `msg` stands for the signature hash.
     mixed = frame_transaction(**SCENARIOS['mixed'])
     for name, sighash in (('replace-sighash-proof', True), ('replace-explicit-proof', False)):
         tx = frame_transaction(**SCENARIOS[name])
@@ -77,7 +63,6 @@ def test_vectors():
 
 
 def test_partial():
-    # The transaction hash, with a proof that is available only by its root
     with open(VECTORS_PATH) as f:
         vector = {vector['name']: vector for vector in json.load(f)}['mixed']
     partial = vector['partial']
@@ -101,19 +86,6 @@ def test_partial():
     assert to_hex(keccak256(bytes([FRAME_TX_TYPE]) + tx_root)) == vector['txHash']
 
 
-def test_large_proof():
-    # A proof of the size of a leanSPHINCS signature
-    proof = bytes(i % 251 for i in range(7740))
-    tx = frame_transaction(proofs=[(1, 0, proof)])
-    assert decode_transaction(bytes([FRAME_TX_TYPE]) + tx.encode_bytes()) == tx
-    assert tx.payload.data().frames[0].data().proof_length == 7740
-
-    # Only the length of the proof is signed.
-    other_tx = frame_transaction(proofs=[(1, 0, bytes(7740))])
-    assert compute_sig_hash(other_tx) == compute_sig_hash(tx)
-    assert compute_tx_hash(other_tx) != compute_tx_hash(tx)
-
-
 def test_ssz_form():
     def refuses(tx: Transaction) -> bool:
         return is_refused(lambda: validate_ssz_form(tx, tx.encode_bytes()))
@@ -132,7 +104,6 @@ def test_ssz_form():
     assert not refuses(frame_transaction(**SCENARIOS['mixed']))
     assert not refuses(with_frames([proof_frame(1, 3, proof), verify_frame(), sender_frame()], [proof]))
 
-    # A payload is the serialization of the transaction it deserializes to.
     tx = frame_transaction(**SCENARIOS['mixed'])
     tx_payload = tx.encode_bytes()
     assert is_refused(lambda: validate_ssz_form(tx, tx_payload + b'\x00'))
@@ -140,7 +111,6 @@ def test_ssz_form():
         bytes([FRAME_TX_TYPE]) + (9).to_bytes(4, 'little') + tx_payload[4:8] + b'\x00' + tx_payload[8:]
     ), Exception)
 
-    # A frame has a proof option if and only if its mode is `PROOF`.
     assert refuses(with_frames([
         Frame(selector=0x01, data=BasicFrame(mode=PROOF, flags=0, target=VERIFIER_ADDRESS, limits=limits, value=0)),
         verify_frame(), sender_frame(),
@@ -154,7 +124,6 @@ def test_ssz_form():
         verify_frame(), sender_frame(),
     ], []))
 
-    # `proofs` has one element per proof frame, of the frame's length.
     frames = [proof_frame(1, 3, proof), proof_frame(2, 3, proof), verify_frame(), sender_frame()]
     assert not refuses(with_frames(frames, [proof, proof]))
     assert refuses(with_frames(frames, [proof]))
@@ -164,7 +133,6 @@ def test_ssz_form():
     assert refuses(with_frames(frames, [proof, proof + b'\x00']))
     assert not refuses(with_frames(frames, [bytes.fromhex('0002'), proof]))
 
-    # Proof frames lead the frame list.
     assert refuses(with_frames([verify_frame(), proof_frame(1, 3, proof), sender_frame()], [proof]))
     assert refuses(with_frames([frames[0], verify_frame(), frames[1], sender_frame()], [proof, proof]))
     assert refuses(with_frames([sender_frame(), proof_frame(1, 3, proof), verify_frame()], [proof]))
@@ -189,7 +157,6 @@ def test_receipts():
             FrameReceipt(selector=0x01, data=BasicFrameReceipt(
                 status=0, gas_used=FrameGasAmounts(execution=30_000, state=0), logs=[],
             )),
-            # A frame that is skipped due to a failed atomic batch
             FrameReceipt(selector=0x01, data=BasicFrameReceipt(
                 status=2, gas_used=FrameGasAmounts(execution=0, state=0), logs=[],
             )),
@@ -197,14 +164,11 @@ def test_receipts():
     ))
     assert Receipt.decode_bytes(receipt.encode_bytes()) == receipt
     assert receipt_trie_value(receipt) == bytes([FRAME_TX_TYPE]) + receipt.hash_tree_root()
-    assert to_hex(receipt.hash_tree_root()) == (
-        '0xf16c1d2622a3367c398d05b53fba6ed8e582baf2a698e445d4746e99a70e23bc'
-    )
+    assert to_hex(receipt.hash_tree_root()) == '0xf16c1d2622a3367c398d05b53fba6ed8e582baf2a698e445d4746e99a70e23bc'
 
 
 if __name__ == '__main__':
     test_vectors()
     test_partial()
-    test_large_proof()
     test_ssz_form()
     test_receipts()

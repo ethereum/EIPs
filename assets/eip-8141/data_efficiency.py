@@ -1,6 +1,3 @@
-# Prints the tables of the specification's "Data Efficiency" section: the bytes that each field
-# contributes to the EIP-2718 `TransactionPayload` of an example transaction.
-
 from typing import Any, Iterator, Sequence
 
 from remerkleable.complex import Container, List
@@ -31,20 +28,15 @@ PAYLOAD_LABELS = {
     'payload.frames': 'Frames wrapper',
     'payload.fees.max_fee': 'Max fee',
     'payload.fees.max_priority_fee_per_gas': 'Max priority fee',
-    'payload.blob_versioned_hashes': 'Blob versioned hashes',
+    'payload.blob_versioned_hashes': 'Blob versioned hashes (empty)',
     'proofs': 'Proofs wrapper',
 }
 
 BASIC_FRAME_NAMES = ['Proof frame', 'Sender validation frame', 'Execution frame']
 
 FRAME_LABELS = {
-    'mode': 'mode',
-    'flags': 'flags',
-    'target': 'target',
     'limits.execution': 'execution gas',
     'limits.state': 'state gas',
-    'value': 'value',
-    'data': 'data',
     'claim.key': 'claim',
     'claim.msg': 'claim',
     'proof_length': 'proof length',
@@ -52,35 +44,30 @@ FRAME_LABELS = {
 
 
 def field_sizes(value: Any, path: str = '') -> Iterator[tuple]:
-    # The serialized bytes of `value` by field, with a `#offset` entry for every offset and a
-    # `#selector` entry for every selector.
     typ = type(value)
     if issubclass(typ, CompatibleUnion):
-        yield path + '#selector', SELECTOR_SIZE
+        yield path, SELECTOR_SIZE
         yield from field_sizes(value.data(), path)
     elif issubclass(typ, Container):
         for name in typ.fields().keys():
             field = getattr(value, name)
             field_path = f'{path}.{name}' if path else name
             if not type(field).is_fixed_byte_length():
-                yield field_path + '#offset', OFFSET_SIZE
+                yield field_path, OFFSET_SIZE
             yield from field_sizes(field, field_path)
     elif issubclass(typ, (List, ProgressiveList)) and not typ.element_cls().is_fixed_byte_length():
         for i, element in enumerate(value):
-            yield f'{path}[{i}]#offset', OFFSET_SIZE
+            yield f'{path}[{i}]', OFFSET_SIZE
             yield from field_sizes(element, f'{path}[{i}]')
     else:
         yield path, len(value.encode_bytes())
 
 
 def label_of(path: str, frame_names: Sequence[str]) -> str:
-    path = path.split('#')[0]
-    for prefix in ('payload.frames[', 'proofs['):
+    for prefix, default in (('payload.frames[', 'wrapper'), ('proofs[', 'proof')):
         if path.startswith(prefix):
             index, _, field = path[len(prefix):].partition(']')
-            if prefix == 'proofs[':
-                return f'{frame_names[int(index)]}: proof'
-            return f'{frame_names[int(index)]}: {FRAME_LABELS[field[1:]] if field else "wrapper"}'
+            return f'{frame_names[int(index)]}: {FRAME_LABELS.get(field[1:], field[1:]) if field else default}'
     return PAYLOAD_LABELS[path]
 
 
@@ -93,9 +80,8 @@ def rows_of(tx: Transaction, frame_names: Sequence[str]) -> dict:
     return rows
 
 
-def print_table(title: str, rows: dict, total_label: str):
+def print_table(title: str, rows: dict, total_label: str, width: int):
     rows = {**rows, f'**{total_label}**': sum(rows.values())}
-    width = max(len(label) for label in rows)
     print(f'**{title}:**')
     print()
     print(f'| {"Field".ljust(width)} | Bytes |')
@@ -141,15 +127,14 @@ def example_transaction(extra_frames: Sequence[Frame] = ()) -> Transaction:
     )
 
 
-def print_additional(title: str, extra_frames: Sequence[Frame], extra_frame_names: Sequence[str]):
-    basic_tx = example_transaction()
+def print_additional(title: str, extra_frames: Sequence[Frame], extra_frame_names: Sequence[str], width: int):
     tx = example_transaction(extra_frames)
     rows = {
         label: size for label, size in rows_of(tx, BASIC_FRAME_NAMES + list(extra_frame_names)).items()
         if label.partition(':')[0] in extra_frame_names
     }
-    assert sum(rows.values()) == len(tx.encode_bytes()) - len(basic_tx.encode_bytes())
-    print_table(title, rows, 'Total additional')
+    assert sum(rows.values()) == len(tx.encode_bytes()) - len(example_transaction().encode_bytes())
+    print_table(title, rows, 'Total additional', width)
 
 
 if __name__ == '__main__':
@@ -157,11 +142,13 @@ if __name__ == '__main__':
         'Basic transaction sending ETH from a smart account',
         rows_of(example_transaction(), BASIC_FRAME_NAMES),
         'Total',
+        33,
     )
     print_additional(
         'First transaction from an account (add deployment frame)',
         [call_frame(DEFAULT, DEPLOYER_ADDRESS, 200_000, state=200_000, data=bytes(100))],
         ['Deployment frame'],
+        26,
     )
     print_additional(
         'Trustless pay-with-ERC-20 sponsor (add these frames)',
@@ -171,4 +158,5 @@ if __name__ == '__main__':
             call_frame(DEFAULT, SPONSOR_ADDRESS, 100_000),
         ],
         ['Sponsor validation frame', 'Send to sponsor frame', 'Sponsor post op frame'],
+        36,
     )

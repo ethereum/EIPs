@@ -1,6 +1,3 @@
-# The rules of this EIP on the nonce fields of the payload of EIP-8141,
-# and the scenarios of `transaction-hash-vectors.json`. Running this file writes the vectors.
-
 from os import path as os_path
 from sys import path
 from typing import Sequence
@@ -32,7 +29,6 @@ def nonce_keys_hash(tx: Transaction) -> Root:
 
 
 def validate_nonce_fields(tx: Transaction):
-    # The rules on `nonce_keys` and `nonce_seq` that their types do not give
     payload = tx.payload.data()
     nonce_keys = list(payload.nonce_keys)
     nonce_seq = payload.nonce
@@ -65,7 +61,6 @@ def frame_transaction(
     nonce_keys: Sequence[int] = (),
     nonce_seq: int = 7,
 ) -> Transaction:
-    # The first use of a nonce key takes state gas.
     validation_frame = verify_frame(state_gas=200_000) if len(nonce_keys) > 0 else verify_frame()
     return Transaction(
         payload=TransactionPayload(selector=0x01, data=BasicFrameTransactionPayload(
