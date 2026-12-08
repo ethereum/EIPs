@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 /// @notice Canonical paymaster for EIP-8141 frame transactions.
 /// @dev A `pay` frame that targets an instance carries no data. The paymaster approves payment only if the
-///      transaction proves the claim `(SECP256K1_VERIFIER, owner, compute_sig_hash(tx))`, i.e. the owner's
+///      transaction proves the statement `owner || compute_sig_hash(tx)` under `SECP256K1_VERIFIER`, i.e. the owner's
 ///      secp256k1 signature over the canonical signature hash. The protocol verifies every claim before any
 ///      other frame executes, so the paymaster only tests for the claim and approves payment.
 ///      Solidity cannot emit `TXPARAM`, `HASCLAIM`, or `APPROVE`, so that pay path runs in `CanonicalPaymasterPay.yul`,
