@@ -75,15 +75,28 @@ TESTS = [
     ("jump to CALLDEST",           "6004BC00BB5F600956BB50BF", True),
     ("conditional jump to CALLDEST","6004BC00BB36600A57BFBBBF", True),
     ("jump to CALLDEST, nets disagree","6004BC00BB5F36600B57BFBB50BF", False),
-    ("unframed jump to called sub","6006BC600656BBBF", False),
+    ("top-level jump to called sub","6006BC600656BBBF", False),
 
-    # Framing is a property of entries
-    ("shared revert block, both framings", "36600C576008BC00BB600C56BB5F80FD", True),
+    # Top level is a property of entries
+    ("shared revert block, top level and called", "36600C576008BC00BB600C56BB5F80FD", True),
     ("entered by jump and by call, returns", "366008576008BC00BBBF", False),
-    ("framed chain: called, jumps on, returns", "6004BC00BB600856BBBF", True),
-    ("unframed chain: jumped to, jumps on, returns", "600356BB600756BBBF", False),
-    ("unframed chain of three links, no return", "600356BB600756BB600B56BB00", True),
-    ("unframed chain of three links, returns", "600356BB600756BB600B56BBBF", False),
+    ("called chain: jumps on, returns", "6004BC00BB600856BBBF", True),
+    ("top-level chain: jumped to, jumps on, returns", "600356BB600756BBBF", False),
+    ("top-level chain of three links, no return", "600356BB600756BB600B56BB00", True),
+    ("top-level chain of three links, returns", "600356BB600756BB600B56BBBF", False),
+
+    # --- constraint 4: one subroutine per instruction ---
+    ("two subs share a JUMPDEST",  "6007BC600BBC00BB600C56BB5BBF", False),
+    ("shared revert block, a JUMPDEST", "36600C576008BC00BB600C565B5F80FD", False),
+    ("sub jumps to first instruction", "5B6005BC00BB600056", False),
+    ("CALLDEST first, and called", "BB36600657005B6000BC00", True),
+    ("no return, jumps to return point", "6005BC5B00BB600356", True),
+    ("returns, jumps to return point", "6005BC5B00BB36600D576003565BBF", False),
+
+    # --- paths that meet at different depths ---
+    ("asserts share a JUMPDEST",   "36600F575F36600F575F36600F57005B5F80FD", False),
+    ("asserts share a CALLDEST",   "36600F575F36600F575F36600F5700BB5F80FD", True),
+    ("JUMPI arms meet at CALLDEST", "366005575FBB00", True),
 
     # --- constraint 5: overflow (STACK_LIMIT = 16 in the test build) ---
     ("17 pushes overflow",         "5F" * 17 + "00", False),
