@@ -38,7 +38,10 @@ reports is given below — and a rough proxy for native throughput.
 
 Executed instructions, whole program, freestanding binaries (no libc,
 so the counts are pure).  One row per machine, one column per kernel;
-`table/64` is the streaming translator given the loop table:
+`table/64` is the streaming translator given the loop table.  The EIPs'
+tables name the rows they show by what they do: `jit` is "compiled
+naively", `table/64` "compiled just in time", `aot` "compiled ahead of
+time", `llvm` "LLVM -O2":
 
     VM            mul chain  call tree   xorshift     euclid  store and sum
     interp/256      5957587    7570591    5334025    7986497        8853235
