@@ -3,28 +3,29 @@
 The deployable middle path.  Consensus clients are unlikely to JIT,
 but validation makes translation linear-time and one-time, so a
 client can translate validated code at deploy, cache the result, and
-interpret *that*.  The IR spends the same proofs the AOT translator
-spends — every destination constant, every slot at a static offset —
+interpret *that*.  The IR spends the same proofs the translators
+spend — every destination constant, every slot at a static offset —
 but keeps one dispatch per operation:
 
   * slots become numbered registers; POP vanishes; DUP is a move
   * PUSH fuses into the branch or call that consumes it
   * no destination checks, no per-op stack bookkeeping
   * gas is charged once per basic block, precomputed at translation
-  * the checks validation cannot retire — stack overflow, return
-    depth — cost one compare each per call, none per instruction
+  * the checks validation cannot retire cost one compare each, none
+    per instruction: stack overflow per basic block, since a block
+    entered is a block completed, and return depth per call
 
 Registers are frame-relative: a call bumps the base by the caller's
 retained items, so the callee's registers alias its arguments in
-place, exactly the AOT translator's 256-bit frame discipline.
+place, exactly the JIT translator's 256-bit frame discipline.
 
 The IR instruction is four uint16 fields and one int64 immediate:
-op, a (result / condition / k), b (operand / need), c (operand),
+op, a (result / condition / k / need), b (operand), c (operand),
 imm (constant / branch target / call target).  interp_ir.c executes
 it at either width; ir_ops_h() generates the shared opcode numbering
 so this file is the single source of truth.
 """
-from aot import (annotate, INFO, TWIN_OF, size_of,
+from jit import (annotate, block_need, evm_gas, INFO, TWIN_OF, size_of,
                  PUSH0, PUSH32, JUMP, JUMPI, JUMPDEST,
                  CALLSUB, CALLDEST, RETURNSUB, STOP, RETURN, REVERT)
 
@@ -41,14 +42,6 @@ ALU = {0x01: "ADD", 0x03: "SUB", 0x02: "MUL", 0x04: "DIV", 0x06: "MOD",
 UNARY = {0x15, 0x19}
 DATA = {0x35: "CDLOAD", 0x51: "MLOAD", 0x52: "MSTORE",
         0xE0: "CDLOAD", 0xE1: "MLOAD", 0xE2: "MSTORE"}
-
-# Gas per EVM opcode, as charged by the baseline interpreter: the
-# block sums here and the per-op charges there must add up the same.
-def evm_gas(op):
-    return {0x02: 5, 0x04: 5, 0x06: 5, 0x36: 2, 0x50: 2, 0x5B: 1,
-            0x5F: 2, 0x56: 8, 0x57: 10, 0xBC: 8, 0xBB: 1, 0xBF: 5,
-            0xC2: 5, 0xC4: 5, 0xC6: 5}.get(op, 3)
-
 
 def ir_ops_h():
     """The C side of the opcode numbering."""
@@ -80,12 +73,13 @@ class IRGen:
         for pc in pcs:
             if code[pc] in (JUMP, JUMPI, CALLSUB, RETURNSUB):
                 leaders.add(pc + size_of(code, pc))
+        need = block_need(code, n)    # the stack each block must have
         gas_at = None                 # ir index of the open block's GAS op
         for pc in pcs:
             op = code[pc]
             if pc in leaders:
                 self.at_ir[pc] = len(self.out)
-                self.emit("GAS")
+                self.emit("GAS", need[pc])
                 gas_at = len(self.out) - 1
             else:
                 self.at_ir.setdefault(pc, len(self.out))
@@ -135,8 +129,7 @@ class IRGen:
             i = n.inputs[dest]
             k = h - 1 - i              # caller items kept below the args
             assert k >= 0, "call reaches below caller frame"
-            need = i + n.maxh[dest]
-            self.emit("CALL", k, need, imm=("pc", dest))
+            self.emit("CALL", k, imm=("pc", dest))
         elif op == RETURNSUB:
             self.emit("RET")
         elif op == RETURN:
