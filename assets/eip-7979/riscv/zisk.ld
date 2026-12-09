@@ -1,23 +1,29 @@
 /* Linker script for running the measurement binaries under the Zisk
- * zkVM emulator (ziskemu): code at 0x80000000, data in Zisk's RAM
- * region at 0xa0010000, and a private stack carved from BSS.
- * Adapted from the layout the eth-act ACT4 compliance suite uses for
- * Zisk.  Requires -mcmodel=medany. */
+ * zkVM emulator (ziskemu 1.4): code and constants in ROM at
+ * 0x90000000, in separate segments so that only code is transpiled;
+ * data after Zisk's reserved system area at 0xa0430000; the stack in
+ * Zisk's own stack region, topping out at 0xa0400000.
+ * Follows ziskbuild/zisk_linker_script.ld.  Requires -mcmodel=medany. */
 OUTPUT_ARCH("riscv")
 ENTRY(_start)
 
+MEMORY {
+  rom (xa)  : ORIGIN = 0x90000000, LENGTH = 0x08000000
+  ram (wxa) : ORIGIN = 0xa0430000, LENGTH = 0x1fb90000
+}
+PHDRS {
+  text   PT_LOAD FLAGS(1);
+  rodata PT_LOAD FLAGS(4);
+  data   PT_LOAD FLAGS(6);
+}
 SECTIONS
 {
-  . = 0x80000000;
-  .text.init : { *(.text.init) }
-  . = ALIGN(0x1000);
-  .text : { *(.text .text.*) }
-  .rodata : { *(.rodata .rodata.* .srodata .srodata.*) }
-  . = 0xa0010000;
-  .data : { *(.data .data.* .sdata .sdata.*) }
-  .bss : { *(.bss .bss.* .sbss .sbss.* COMMON) }
-  . = ALIGN(16);
-  . += 0x100000;                 /* 1 MB machine stack */
-  PROVIDE(__zstack_top = .);
+  /DISCARD/ : { *(.note .note.*) }
+  .text : { *(.text.init) *(.text .text.*) } >rom :text
+  . = ALIGN(8);
+  .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } >rom :rodata
+  .data : { *(.data .data.* .sdata .sdata.* .got .got.*) } >ram :data
+  .bss : { *(.bss .bss.* .sbss .sbss.* COMMON) } >ram :data
+  PROVIDE(__zstack_top = 0xa0400000);
   _end = .;
 }

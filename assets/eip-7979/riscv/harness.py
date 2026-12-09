@@ -1,18 +1,29 @@
-"""The 2x2 measurement: interpretation vs AOT, 256-bit vs 64-bit.
+"""Validation and EVM64, alone and together, at six execution tiers.
 
-Cells:
+Cells (one row each in the tables; kernels are the columns):
   interp/256  legacy bytecode on the baseline interpreter — status quo
   interp/64   EVM64 bytecode on the same interpreter — EVM64 alone
-  aot/256     validated 7979 bytecode translated to RISC-V — validation alone
-  aot/64      both proposals composed
-  llvm/64     both, through an optimizing compiler (llvm.py, opt, llc):
-              the ceiling, when LLVM with the RISC-V target is present
+  ir/256      validated 7979 bytecode as register IR, interpreted —
+              validation alone, the deployable middle path
+  ir/64       both, interpreted as register IR
+  jit/256     validated bytecode translated to RISC-V in one pass, as
+              a streaming JIT would — validation alone
+  jit/64      both proposals composed, one-pass translation
+  stream/64   both, translated by a streaming JIT that looks ahead to
+              the end of the block in hand (stream.py)
+  table/64    the same, given the loop table kept from validation
+  aot/256     validation alone, translated at deploy with every
+              linear-time optimization (aot.py)
+  aot/64      both, the same
+  llvm/256    validation alone through an optimizing compiler
+  llvm/64     both, through the optimizing compiler: the ceiling
+              (the llvm cells need LLVM with the RISC-V target)
 
 The metric is executed RISC-V instructions, counted exactly by qemu
-(-singlestep -d nochain,exec).  RISC-V instruction count is the
-proving-cost proxy for RISC-V zkVMs (SP1, RISC Zero) and a rough
-native-throughput proxy; it ignores memory hierarchy and branch
-prediction.  Deploy-time costs (validation, translation) are not in
+(-singlestep -d nochain,exec).  RISC-V instruction count is a proxy
+for proving cost in a RISC-V zkVM (the `zisk` phase reports one
+zkVM's own cost) and a rough proxy for native throughput; it ignores
+memory hierarchy and branch prediction.  Deploy-time costs (validation, translation) are not in
 the counts — they are one-time and measured in EIP-8337's native-cost/ assets.
 
 Correctness first: every cell of every program must produce the same
@@ -37,11 +48,133 @@ sys.path.insert(0, os.path.join(HERE, "..", "yul-compiler"))
 from compile import compile_yul                     # noqa: E402
 from run7979 import execute                         # noqa: E402
 from evm64 import compile_yul64                     # noqa: E402
-from aot import Translate64, Translate256           # noqa: E402
+from jit import Translate64, Translate256           # noqa: E402
+from aot import Translate64 as Aot64, Translate256 as Aot256  # noqa: E402
+from stream import Stream64, loop_table                # noqa: E402
 from ir import translate_ir, ir_ops_h               # noqa: E402
 from llvm import translate_llvm                     # noqa: E402
 import validator                            # noqa: E402
 from test_translator import EXAMPLES                # noqa: E402
+
+# programs of our own, in test_translator's form, for cases the
+# translators' virtual stacks must get right
+MORE_EXAMPLES = [
+    ("call then loop", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let k := 7
+        let z := bump(n)
+        for {} lt(z, n) {} {
+            s := add(s, k)
+            z := add(z, 1)
+        }
+        s := add(s, z)
+    }
+    function bump(x) -> y { y := add(x, 2) }
+}
+""", [(10, 12), (20, 22)]),            # (calldata, result) as ints
+    ("loop around a call", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let k := 3
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            s := add(s, big(i, k))
+        }
+    }
+    function big(x, m) -> y {
+        for { let j := 0 } lt(j, m) { j := add(j, 1) } {
+            y := add(y, mul(x, j))
+            y := add(y, 1)
+            y := xor(y, shl(3, j))
+            y := add(y, mod(y, 7))
+            y := sub(y, div(y, 5))
+            y := or(y, and(j, 1))
+        }
+    }
+}
+""", [(0, 0), (4, 47)]),
+    ("leave in a loop", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        s := 1
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            s := add(s, i)
+            if eq(s, 7) { leave }
+        }
+        s := add(s, 100)
+    }
+}
+""", [(2, 102), (10, 7)]),
+    ("nested loops", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let t := 0
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            let u := 0
+            for { let j := 0 } lt(j, i) { j := add(j, 1) } {
+                u := add(u, j)
+                t := add(t, 1)
+            }
+            s := add(s, u)
+        }
+        s := add(s, mul(t, 1000))
+    }
+}
+""", [(1, 0), (4, 6004)]),
+    ("many variables", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let a := 1
+        let b := 2
+        let c := 3
+        let d := 4
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            a := add(a, b)
+            b := add(b, c)
+            c := add(c, d)
+            d := add(d, a)
+            s := add(s, add(a, d))
+        }
+    }
+}
+""", [(1, 10), (3, 88)]),
+    ("memory in a loop", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let w := 5
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            mstore(mul(i, 32), mul(w, w))
+            w := add(w, mload(mul(i, 32)))
+            s := add(s, w)
+        }
+    }
+}
+""", [(1, 30), (2, 960)]),
+]
 
 GCC = os.environ.get("RV_GCC", (
     "/tmp/rv/usr/bin/riscv64-linux-gnu-gcc-11"
@@ -54,8 +187,10 @@ LLVM = os.environ.get("RV_LLVM", "/tmp/rv/usr/lib/llvm-15/bin")
 HAVE_LLVM = os.path.exists(os.path.join(LLVM, "llc"))
 LLC_FLAGS = ("-O2 -mtriple=riscv64-unknown-linux-gnu -mattr=+m,+a,+f,+d,+c"
              " -target-abi=lp64d").split()
+ZLLC_FLAGS = ("-O2 -mtriple=riscv64-unknown-linux-gnu -mattr=+m,+a"
+              " -target-abi=lp64").split()
 CFLAGS = "-O2 -static -nostdlib -nostartfiles -ffreestanding".split()
-ZFLAGS = ["-DZISK", "-mcmodel=medany"]
+ZFLAGS = ["-DZISK", "-mcmodel=medany", "-march=rv64ima", "-mabi=lp64"]
 BUILD = os.environ.get("RV_BUILD", "/tmp/rvbuild")
 ENV = dict(os.environ,
            LD_LIBRARY_PATH=os.environ.get("RV_LIBS",
@@ -68,10 +203,14 @@ def word(v):
     return v.to_bytes(32, "big")
 
 
-# Measurement kernels: workloads big enough that counts are signal.
-# matmul: two 16x16 matrices of 64-bit values in memory, a word per
-# element, their product by a dot-product subroutine, and a checksum.
-# Values wrap modulo the word size; the oracle below wraps with them.
+# Measurement kernels: workloads big enough that counts are signal,
+# each exercising a different part of the machine.  Values wrap modulo
+# the word size; the oracles below wrap with them.
+#   mul chain      the multiplier and the ALU on a dependent chain
+#   call tree      calls and returns: seven of each per iteration
+#   xorshift       the shifter and the logic unit: the hash mixer's mix
+#   euclid         the divider, in a data-dependent loop, called per pair
+#   store and sum  the memory unit alone: n words stored, then summed
 def mulchain_oracle(n, mask):
     s = 0
     for i in range(n):
@@ -86,17 +225,27 @@ def calls_oracle(n, mask):
     return s
 
 
-def matmul_oracle(n, mask):
-    a = [[(i + j + 1) & mask for j in range(n)] for i in range(n)]
-    b = [[(i * j + 1) & mask for j in range(n)] for i in range(n)]
-    h = 0
-    for i in range(n):
-        for j in range(n):
-            s = 0
-            for k in range(n):
-                s = (s + a[i][k] * b[k][j]) & mask
-            h = (h * 31 + s) & mask
-    return h
+def xorshift_oracle(n, mask):
+    x = 0x5851F42D4C957F2D
+    for _ in range(n):
+        x ^= (x << 13) & mask
+        x ^= x >> 7
+        x ^= (x << 17) & mask
+    return x
+
+
+def euclid_oracle(n, mask):
+    s = 0
+    for i in range(1, n):
+        a, b = i * i + 1, 3 * i + 7
+        while b:
+            a, b = b, a % b
+        s = (s + a) & mask
+    return s
+
+
+def sum_oracle(n, mask):
+    return (n * (n + 1) // 2) & mask
 
 
 KERNELS = [
@@ -123,32 +272,49 @@ KERNELS = [
         }
     }""", word(1500), calls_oracle, 1500),
 
-    ("matmul", """{
-        let n := calldataload(0)
-        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
-            for { let j := 0 } lt(j, n) { j := add(j, 1) } {
-                mstore(mul(add(mul(i, n), j), 32), add(add(i, j), 1))
-                mstore(add(0x2000, mul(add(mul(i, n), j), 32)), add(mul(i, j), 1))
-            }
-        }
-        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
-            for { let j := 0 } lt(j, n) { j := add(j, 1) } {
-                mstore(add(0x4000, mul(add(mul(i, n), j), 32)), dot(i, j, n))
-            }
-        }
-        let h := 0
-        for { let i := 0 } lt(i, mul(n, n)) { i := add(i, 1) } {
-            h := add(mul(h, 31), mload(add(0x4000, mul(i, 32))))
-        }
-        mstore(0, h)
+    ("xorshift", """{
+        mstore(0, mix(calldataload(0)))
         return(0, 32)
-        function dot(i, j, n) -> s {
-            for { let k := 0 } lt(k, n) { k := add(k, 1) } {
-                s := add(s, mul(mload(mul(add(mul(i, n), k), 32)),
-                                mload(add(0x2000, mul(add(mul(k, n), j), 32)))))
+        function mix(n) -> x {
+            x := 0x5851f42d4c957f2d
+            for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+                x := xor(x, shl(13, x))
+                x := xor(x, shr(7, x))
+                x := xor(x, shl(17, x))
             }
         }
-    }""", word(16), matmul_oracle, 16),
+    }""", word(3000), xorshift_oracle, 3000),
+
+    ("euclid", """{
+        mstore(0, gcds(calldataload(0)))
+        return(0, 32)
+        function gcd(a, b) -> g {
+            for {} b {} {
+                let t := mod(a, b)
+                a := b
+                b := t
+            }
+            g := a
+        }
+        function gcds(n) -> s {
+            for { let i := 1 } lt(i, n) { i := add(i, 1) } {
+                s := add(s, gcd(add(mul(i, i), 1), add(mul(i, 3), 7)))
+            }
+        }
+    }""", word(1000), euclid_oracle, 1000),
+
+    ("store and sum", """{
+        mstore(0, sum(calldataload(0)))
+        return(0, 32)
+        function sum(n) -> s {
+            for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+                mstore(mul(i, 32), add(i, 1))
+            }
+            for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+                s := add(s, mload(mul(i, 32)))
+            }
+        }
+    }""", word(3000), sum_oracle, 3000),
 ]
 
 
@@ -191,7 +357,7 @@ def prog_data(code, calldata):
 
 def build(tag, code, calldata, asm=None, ir_width=None, zisk=False,
           prefix=False):
-    """Link a bytecode-interpreter binary (default), an AOT binary
+    """Link a bytecode-interpreter binary (default), a translated binary
     (asm given), or an IR-interpreter binary (ir_width given) — for
     qemu, or for the Zisk zkVM (zisk=True)."""
     suffix = "_z" if zisk else ""
@@ -220,11 +386,11 @@ def build(tag, code, calldata, asm=None, ir_width=None, zisk=False,
 
 
 def build_llvm(tag, code, calldata, width, zisk=False):
-    """The seventh cell: validated code through llvm.py, then opt -O2
+    """The LLVM row: validated code through llvm.py, then opt -O2
     and llc -O2 — the optimizing compiler a chain that does not pay
     for compile time could run, or a client could run offline on
     precompiles written as EVM code.  Needs LLVM with the RISC-V
-    target (setup.sh fetches it).  Not yet run in Zisk."""
+    target (setup.sh fetches it)."""
     ll = os.path.join(BUILD, f"{tag}.ll")
     with open(ll, "w") as f:
         f.write(translate_llvm(code, width))
@@ -233,8 +399,8 @@ def build_llvm(tag, code, calldata, width, zisk=False):
             "-mtriple=riscv64-unknown-linux-gnu", ll, "-o", opt])
     assert r.returncode == 0, f"{tag}: {r.stderr}"
     s = os.path.join(BUILD, f"{tag}.llc.s")
-    r = sh([os.path.join(LLVM, "llc")] + LLC_FLAGS +
-           (["-code-model=medium"] if zisk else []) + [opt, "-o", s])
+    flags = (ZLLC_FLAGS + ["-code-model=medium"]) if zisk else LLC_FLAGS
+    r = sh([os.path.join(LLVM, "llc")] + flags + [opt, "-o", s])
     assert r.returncode == 0, f"{tag}: {r.stderr}"
     return build(tag, code, calldata, open(s).read(), zisk=zisk)
 
@@ -290,23 +456,39 @@ def cells(name, src, calldata, zisk=False):
                             zisk=z),
         "ir/64":      build(f"{t}_r64", new64, calldata, ir_width=64,
                             zisk=z),
-        "aot/256":    build(f"{t}_a256", new256, calldata,
+        "jit/256":    build(f"{t}_j256", new256, calldata,
                             Translate256(new256).translate(), zisk=z),
-        "aot/64":     build(f"{t}_a64", new64, calldata,
+        "jit/64":     build(f"{t}_j64", new64, calldata,
                             Translate64(new64).translate(), zisk=z),
-        **({"llvm/64": build_llvm(f"{t}_l64", new64, calldata, 64, zisk=z)}
+        "stream/64":  build(f"{t}_s64", new64, calldata,
+                            Stream64(new64).translate(), zisk=z),
+        "table/64":   build(f"{t}_t64", new64, calldata,
+                            Stream64(new64, loop_table(new64)).translate(),
+                            zisk=z),
+        "aot/256":    build(f"{t}_a256", new256, calldata,
+                            Aot256(new256).translate(), zisk=z),
+        "aot/64":     build(f"{t}_a64", new64, calldata,
+                            Aot64(new64).translate(), zisk=z),
+        **({"llvm/256": build_llvm(f"{t}_l256", new256, calldata, 256,
+                                   zisk=z),
+            "llvm/64": build_llvm(f"{t}_l64", new64, calldata, 64, zisk=z)}
            if HAVE_LLVM else {}),
     }
 
 
 CELL_ORDER = ["interp/256", "interp/64", "ir/256", "ir/64",
-              "aot/256", "aot/64"] + (["llvm/64"] if HAVE_LLVM else [])
+              "jit/256", "jit/64", "stream/64", "table/64",
+              "aot/256", "aot/64"] + \
+    (["llvm/256", "llvm/64"] if HAVE_LLVM else [])
 
 
 def check_examples():
-    """All 8 test_translator programs, all cells, exact agreement."""
+    """All 8 test_translator programs and our own, all cells, exact
+    agreement."""
     failures = 0
-    for name, src, cases in EXAMPLES:
+    more = [(n, s, [(word(c), word(r)) for c, r in cases])
+            for n, s, cases in MORE_EXAMPLES]
+    for name, src, cases in EXAMPLES + more:
         for calldata, expected in cases:
             bins = cells(name, src, calldata)
             exp256 = expected.hex()
@@ -329,7 +511,7 @@ def check_examples():
 def check_counter():
     """The TB-log counter must agree with plain singlestep counting."""
     name, src, cases = EXAMPLES[0]
-    path = cells(name, src, cases[0][0])["aot/64"]
+    path = cells(name, src, cases[0][0])["jit/64"]
     r = subprocess.run(
         f"{QEMU} -singlestep -d nochain,exec {path} 2>&1 >/dev/null"
         f" | grep -c '^Trace'",
@@ -339,9 +521,23 @@ def check_counter():
     print(f"counter check: {fast} instructions both ways")
 
 
+def print_table(title, table):
+    """VMs as rows, kernels as columns: the counts, then the ratio of
+    each VM to interp/256.  table is {kernel: {cell: count}}."""
+    names = list(table)
+    w = max(len(n) for n in names) + 2
+    print(f"\n{title}\n")
+    print(f"{'VM':12s}" + "".join(f"{n:>{w}s}" for n in names))
+    for cell in CELL_ORDER:
+        print(f"{cell:12s}" + "".join(f"{table[n][cell]:{w}d}" for n in names))
+    print(f"\n{'ratio to interp/256':12s}")
+    for cell in CELL_ORDER:
+        print(f"{cell:12s}" + "".join(
+            f"{table[n]['interp/256'] / table[n][cell]:{w}.1f}" for n in names))
+
+
 def measure(which=None):
-    head = " ".join(f"{c:>11s}" for c in CELL_ORDER)
-    print(f"\n{'kernel':12s} {head}   ratios vs interp/256")
+    table = {}
     for name, src, calldata, oracle, n in KERNELS:
         if which is not None and which not in name:
             continue
@@ -355,12 +551,13 @@ def measure(which=None):
             got = run_binary(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got}"
             counts[cell] = count_instructions(bins[cell])
-        again = count_instructions(bins["aot/64"])
-        assert again == counts["aot/64"], "counts must be deterministic"
-        base = counts["interp/256"]
-        row = " ".join(f"{counts[c]:11d}" for c in CELL_ORDER)
-        ratios = " ".join(f"{base / counts[c]:5.1f}x" for c in CELL_ORDER)
-        print(f"{name:12s} {row}   {ratios}")
+        again = count_instructions(bins["jit/64"])
+        assert again == counts["jit/64"], "counts must be deterministic"
+        table[name] = counts
+        print(f"measured {name}: " +
+              " ".join(f"{c}={counts[c]}" for c in CELL_ORDER))
+    print_table("executed RISC-V instructions (qemu)", table)
+    return table
 
 
 def run_zisk(path):
@@ -370,21 +567,19 @@ def run_zisk(path):
 
 
 def count_zisk(path):
-    """Zisk steps: the zkVM's own unit of execution."""
+    """Zisk's own cost for a run: the VARIABLE line of `ziskemu -X`,
+    its TOTAL less the constant base that every run pays."""
     import re
-    r = sh([ZISKEMU, "-e", path, "-m"])
-    m = re.search(r"steps=(\d+)", r.stdout + r.stderr)
-    assert m, f"no step count in ziskemu output: {r.stdout!r} {r.stderr!r}"
-    return int(m.group(1))
+    r = sh([ZISKEMU, "-e", path, "-X"])
+    m = re.search(r"^VARIABLE\s+([\d,]+)", r.stdout, re.M)
+    assert m, f"no cost in ziskemu output: {r.stdout!r} {r.stderr!r}"
+    return int(m.group(1).replace(",", ""))
 
 
 def measure_zisk(which=None):
-    """The same six cells, measured in the Zisk zkVM emulator:
-    steps are Zisk's own execution unit, the basis of proving cost."""
+    """The same cells, costed by the Zisk zkVM's emulator."""
     compile_objects(zisk=True)
-    head = " ".join(f"{c:>11s}" for c in CELL_ORDER)
-    print(f"\nZisk zkVM steps")
-    print(f"{'kernel':12s} {head}   ratios vs interp/256")
+    table = {}
     for name, src, calldata, oracle, n in KERNELS:
         if which is not None and which not in name:
             continue
@@ -398,16 +593,18 @@ def measure_zisk(which=None):
             got = run_zisk(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got!r}"
             counts[cell] = count_zisk(bins[cell])
-        base = counts["interp/256"]
-        row = " ".join(f"{counts[c]:11d}" for c in CELL_ORDER)
-        ratios = " ".join(f"{base / counts[c]:5.1f}x" for c in CELL_ORDER)
-        print(f"{name:12s} {row}   {ratios}")
+        table[name] = counts
+        print(f"measured {name} in zisk: " +
+              " ".join(f"{c}={counts[c]}" for c in CELL_ORDER))
+    print_table("Zisk zkVM cost", table)
+    return table
 
 
 def main(argv):
     """Phases so a run fits in one sitting: `examples`, `counter`,
     `measure [substring]`, `zisk [substring]`, or everything with no
-    arguments (zisk runs only if ziskemu is present)."""
+    arguments (zisk runs only if ziskemu is present).  gas_exact.py
+    and limits_test.py check gas and the two limits in every cell."""
     compile_objects()
     phase = argv[1] if len(argv) > 1 else "all"
     if phase in ("examples", "all"):

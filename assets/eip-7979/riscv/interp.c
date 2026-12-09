@@ -3,7 +3,8 @@
  * This is the status quo cell: bytecode interpreted at run time, with
  * everything a mainnet client must do — JUMPDEST analysis before the
  * first instruction, a dynamic destination check at every jump, a gas
- * charge and stack bounds check at every step, and 256-bit arithmetic
+ * charge and stack bounds check at every step, the charge for memory
+ * as it grows, and 256-bit arithmetic
  * carried in four 64-bit limbs.  Dispatch is a computed goto, the
  * respectable technique; the point of comparison is what
  * interpretation itself costs, so the interpreter must not be a
@@ -38,7 +39,9 @@ void __rt_trap(const char *msg);
 
 typedef struct { u64 w[4]; } u256;     /* little-endian limbs */
 
+#ifndef GAS_LIMIT
 #define GAS_LIMIT 10000000000UL
+#endif
 #define STACK_LIMIT 1024
 #define RSTACK_LIMIT 1024
 
@@ -184,6 +187,7 @@ static void store_word(u64 i, const u256 *v)
 /* ---- gas ------------------------------------------------------------ */
 
 static const u8 GASTBL[256] = {
+    [0 ... 255] = 3,                    /* PUSH, DUP, SWAP and the rest */
     [0x00] = 0, [0x01] = 3, [0x02] = 5, [0x03] = 3, [0x04] = 5, [0x06] = 5,
     [0x10] = 3, [0x11] = 3, [0x12] = 3, [0x13] = 3, [0x14] = 3, [0x15] = 3,
     [0x16] = 3, [0x17] = 3, [0x18] = 3, [0x19] = 3, [0x1B] = 3, [0x1C] = 3,
@@ -195,13 +199,19 @@ static const u8 GASTBL[256] = {
     [0xD0] = 3, [0xD1] = 3, [0xD2] = 3, [0xD3] = 3, [0xD4] = 3, [0xD5] = 3,
     [0xD6] = 3, [0xD7] = 3, [0xD8] = 3, [0xD9] = 3, [0xDB] = 3, [0xDC] = 3,
     [0xE0] = 3, [0xE1] = 3, [0xE2] = 3,
-    /* PUSH/DUP/SWAP filled by the 3s below */
     [0x5F] = 2,
 };
 
 /* ---- the interpreter ------------------------------------------------ */
 
 #define NEED(n)  do { if (sp < (n)) __rt_trap("stack underflow"); } while (0)
+/* Memory must reach byte `end`: growing it costs 3 gas a word, and the
+ * square of the words over 512.  mwords: the words in use. */
+static u64 mwords;
+#define GROW(end) do { u64 w_ = ((end) + 31) >> 5; if (w_ > mwords) { \
+    gas += 3 * (w_ - mwords) + w_ * w_ / 512 - mwords * mwords / 512; \
+    mwords = w_; \
+    if (gas > GAS_LIMIT) __rt_trap("out of gas"); } } while (0)
 #define ROOM(n)  do { if (sp + (n) > STACK_LIMIT) __rt_trap("stack overflow"); } while (0)
 
 void evm_entry(void)
@@ -252,7 +262,7 @@ void evm_entry(void)
 next:
     if (pc >= CODE_LEN) __rt_stop();
     op = CODE[pc];
-    gas += GASTBL[op] ? GASTBL[op] : 3;
+    gas += GASTBL[op];
     if (gas > GAS_LIMIT) __rt_trap("out of gas");
     goto *J[op];
 
@@ -309,10 +319,10 @@ op_cdload: NEED(1); load_word(&t, CALLDATA, CALLDATA_LEN, &stk[sp-1]);
 op_cdsize: ROOM(1); stk[sp] = (u256){{CALLDATA_LEN, 0, 0, 0}}; sp++;
            pc++; goto next;
 op_pop:    NEED(1); sp--; pc++; goto next;
-op_mload:  NEED(1); { u64 i = mem_index(&stk[sp-1], 32);
+op_mload:  NEED(1); { u64 i = mem_index(&stk[sp-1], 32); GROW(i + 32);
     u256 mi = {{i, 0, 0, 0}};
     load_word(&t, MEM, MEM_SIZE, &mi); stk[sp-1] = t; } pc++; goto next;
-op_mstore: NEED(2); { u64 i = mem_index(&stk[sp-1], 32);
+op_mstore: NEED(2); { u64 i = mem_index(&stk[sp-1], 32); GROW(i + 32);
     store_word(i, &stk[sp-2]); } sp -= 2; pc++; goto next;
 
 op_jump:   NEED(1); { u64 d = stk[sp-1].w[0];
@@ -381,6 +391,7 @@ op_returnsub: if (!rsp) __rt_trap("return stack underflow");
     pc = rstack[--rsp]; goto next;
 
 op_return: NEED(2); { u64 i = mem_index(&stk[sp-1], stk[sp-2].w[0]);
+    if (stk[sp-2].w[0]) GROW(i + stk[sp-2].w[0]);
     __rt_return(MEM + i, stk[sp-2].w[0]); }
 op_revert: __rt_revert();
 
@@ -422,10 +433,12 @@ op_cdload64: NEED(1); { u64 i = stk[sp-1].w[0], v = 0;
     stk[sp-1].w[0] = v; stk[sp-1].w[1] = stk[sp-1].w[2] = stk[sp-1].w[3] = 0; }
     pc++; goto next;
 op_mload64: NEED(1); { u64 i = mem_index(&stk[sp-1], 32), v = 0;
+    GROW(i + 32);
     for (int b = 0; b < 8; b++) v = (v << 8) | MEM[i + 24 + b];
     stk[sp-1].w[0] = v; stk[sp-1].w[1] = stk[sp-1].w[2] = stk[sp-1].w[3] = 0; }
     pc++; goto next;
 op_mstore64: NEED(2); { u64 i = mem_index(&stk[sp-1], 32), v = stk[sp-2].w[0];
+    GROW(i + 32);
     for (int b = 0; b < 24; b++) MEM[i + b] = 0;
     for (int b = 0; b < 8; b++) MEM[i + 24 + b] = (u8)(v >> (8 * (7 - b))); }
     sp -= 2; pc++; goto next;
