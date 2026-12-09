@@ -28,7 +28,7 @@ typedef struct { int32_t pc, off, entry, push; } Item;
 
 /* per position (entry id = its pc; top-level code = index n) */
 static uint8_t  vis[MAXN + 2], required[MAXN + 2];
-static uint8_t  unframed[MAXN + 2], returning[MAXN + 2];
+static uint8_t  top_level[MAXN + 2], returning[MAXN + 2];
 static int32_t  voff[MAXN + 2], vent[MAXN + 2];
 static uint8_t  net_known[MAXN + 2], seen[MAXN + 2], queued[MAXN + 2];
 static uint8_t  scan_op[MAXN + 2];
@@ -89,7 +89,7 @@ static int validate(const uint8_t *code, int32_t n, int32_t limit)
 {
     if (n == 0 || n > MAXN) return 0;
     size_t bytes = (size_t)(n + 2);
-    memset(vis, 0, bytes);      memset(unframed, 0, bytes);
+    memset(vis, 0, bytes);      memset(top_level, 0, bytes);
     memset(returning, 0, bytes);
     memset(required, 0, bytes); memset(net_known, 0, bytes);
     memset(seen, 0, bytes);     memset(queued, 0, bytes);
@@ -187,7 +187,7 @@ static int validate(const uint8_t *code, int32_t n, int32_t limit)
                 pend_head[dest] = npend;
             }
         } else if (op == RETURNSUB) {
-            returning[entry] = 1;       /* framing is settled per entry, below */
+            returning[entry] = 1;       /* top level is settled per entry, below */
             if (!resolve(entry, off)) return 0;
         } else if (op == JUMP || op == JUMPI) {
             if (push < 0) return 0;     /* Constraint 2: PUSH before JUMP/JUMPI */
@@ -213,22 +213,23 @@ static int validate(const uint8_t *code, int32_t n, int32_t limit)
         }
     }
 
-    /* Constraint 5, framing: the top level is unframed, and so is every
-     * entry that an unframed entry jumps or falls into (the edges that
-     * are not calls); no unframed entry may contain a RETURNSUB.  A
-     * walk over the non-call edges from the top level, each entry once. */
-    unframed[outer] = 1;
+    /* Constraint 5, the return stack: the top level is a top-level entry,
+     * and so is every entry that a top-level entry jumps or falls into
+     * (the edges that are not calls); no top-level entry may contain a
+     * RETURNSUB.  A walk over the non-call edges from the top level,
+     * each entry once. */
+    top_level[outer] = 1;
     nwork = 0;
     work[nwork++].entry = outer;
     while (nwork > 0) {
         int32_t e = work[--nwork].entry;
         for (int32_t h = jout_head[e]; h; h = jout[h-1].next) {
             int32_t c = jout[h-1].child;
-            if (!unframed[c]) { unframed[c] = 1; work[nwork++].entry = c; }
+            if (!top_level[c]) { top_level[c] = 1; work[nwork++].entry = c; }
         }
     }
     for (int32_t i = 0; i < nnodes; i++)
-        if (unframed[nodes[i]] && returning[nodes[i]]) return 0;
+        if (top_level[nodes[i]] && returning[nodes[i]]) return 0;
 
     /* Phase 2, the combining: fold each subroutine's stack use into
      * everyone who calls or enters it.  Children before parents:

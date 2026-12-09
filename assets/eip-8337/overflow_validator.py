@@ -16,8 +16,8 @@ call sites invoke it or how deep their stacks are when they do.  Along
 the way each subroutine is reduced to its stack use, a StackUse
 record of four numbers:
 
-    net         how a frame begun at the entry leaves the stack:
-                items pushed minus popped, entry to the frame's return
+    net         how a call of the entry leaves the stack: items pushed
+                minus popped, from the CALLSUB to the RETURNSUB
     inputs      how many items it uses from its caller's stack
     growth      how far it grows the stack above its own start
     call_depth  how many return addresses it can have outstanding
@@ -28,8 +28,8 @@ callee's stack use, shifted by the stack depth at the call site.  In the
 end, top-level code must need no caller items at all, and — when there
 is no recursion — everything must fit the 1024-item stack limits.
 
-The instruction after a CALLSUB is reached when the frame begun at
-the callee returns, at a depth set by the callee's net.  Return
+The instruction after a CALLSUB is reached when the callee returns,
+at a depth set by the callee's net.  Return
 points therefore wait on a pending list until that net is first fixed
 — by a RETURNSUB reached from the callee's entry, in whatever
 subroutine it lies.  If a callee never returns, its return points are
@@ -52,8 +52,8 @@ ENTRY = "calldest"    # destination must be a CALLDEST
 @dataclass
 class StackUse:
     """How one subroutine uses the two stacks.  net is None until a
-    frame begun at its entry first returns."""
-    net: int | None = None    # items pushed minus popped, entry to the frame's return
+    call of its entry first returns."""
+    net: int | None = None    # items pushed minus popped, CALLSUB to RETURNSUB
     inputs: int = 0           # its demand: items used from the caller's stack
     growth: int = 0           # stack growth above the subroutine's start
     call_depth: int = 0       # return addresses outstanding at once
@@ -78,7 +78,7 @@ def validate(code, stack_limit=STACK_LIMIT):
     # Phase 1, the traversal: visit every reachable instruction once.
     # A work item is (pc, offset from the subroutine's start, entry —
     # the CALLDEST pc or OUTER, and the value of the immediately
-    # preceding PUSH, or None).  Framing is a property of entries,
+    # preceding PUSH, or None).  Top level is a property of entries,
     # settled after the traversal from the edges it records.
     # ------------------------------------------------------------------
     visited = {}                  # pc -> (offset, entry) at first visit
@@ -189,19 +189,19 @@ def validate(code, stack_limit=STACK_LIMIT):
             value = push_value(code, pc) if PUSH0 <= op <= PUSH32 else None
             work_items.append((nxt, offset, entry, value))
 
-    # Constraint 5, framing: the top level is unframed, and so is every
-    # entry that an unframed entry jumps or falls into (the edges that
-    # are not calls); no unframed entry may contain a RETURNSUB.  The
-    # set only grows, so this ends.
-    unframed = {OUTER}
+    # Constraint 5, the return stack: the top level is a top-level entry,
+    # and so is every entry that a top-level entry jumps or falls into
+    # (the edges that are not calls); no top-level entry may contain a
+    # RETURNSUB.  The set only grows, so this ends.
+    top_level = {OUTER}
     changed = True
     while changed:
         changed = False
         for parent, _, child, is_call in edges:
-            if not is_call and parent in unframed and child not in unframed:
-                unframed.add(child)
+            if not is_call and parent in top_level and child not in top_level:
+                top_level.add(child)
                 changed = True
-    if unframed & returning:
+    if top_level & returning:
         return False
 
     # ------------------------------------------------------------------
