@@ -5,8 +5,8 @@
  * paid once, at translation, under the validation proofs.  Gas is
  * charged per basic block, precomputed by the translator; the sums
  * match the baseline interpreter's per-op charges exactly.  The
- * checks validation cannot retire — stack overflow, return depth —
- * cost one compare each per call.
+ * checks validation cannot retire cost one compare each: stack
+ * overflow per basic block, return depth per call.
  *
  * Compile with -DWIDTH64 for EVM64 programs (registers are single
  * 64-bit words) or without (registers are 256-bit, four little-
@@ -31,7 +31,9 @@ void __rt_stop(void);
 void __rt_revert(void);
 void __rt_trap(const char *msg);
 
+#ifndef GAS_LIMIT
 #define GAS_LIMIT 10000000000UL
+#endif
 #define STACK_LIMIT 1024
 #define RSTACK_LIMIT 1024
 
@@ -181,6 +183,14 @@ void evm_entry(void)
     const IR *i;
     word t;
 
+/* Memory must reach byte `end`: growing it costs 3 gas a word, and the
+ * square of the words over 512.  mwords: the words in use. */
+static u64 mwords;
+#define GROW(end) do { u64 w_ = ((end) + 31) >> 5; if (w_ > mwords) { \
+    gas += 3 * (w_ - mwords) + w_ * w_ / 512 - mwords * mwords / 512; \
+    mwords = w_; \
+    if (gas > GAS_LIMIT) __rt_trap("out of gas"); } } while (0)
+
 #define A R[base + i->a]
 #define B R[base + i->b]
 #define C R[base + i->c]
@@ -191,6 +201,7 @@ next:
     goto *J[i->op];
 
 op_gas:    gas += i->imm; if (gas > GAS_LIMIT) __rt_trap("out of gas");
+           if (base + i->a > STACK_LIMIT) __rt_trap("stack overflow");
            pc++; goto next;
 op_li:
 #ifdef WIDTH64
@@ -229,16 +240,17 @@ op_cdload: { u64 idx = B, v = 0;
     }
     A = v; } pc++; goto next;
 op_cdsize: A = CALLDATA_LEN; pc++; goto next;
-op_mload:  { u64 idx = checked_index(B), v = 0;
+op_mload:  { u64 idx = checked_index(B), v = 0; GROW(idx + 32);
     for (int b = 0; b < 8; b++) v = (v << 8) | MEM[idx + 24 + b];
     A = v; } pc++; goto next;
-op_mstore: { u64 idx = checked_index(A), v = B;
+op_mstore: { u64 idx = checked_index(A), v = B; GROW(idx + 32);
     for (int b = 0; b < 24; b++) MEM[idx + b] = 0;
     for (int b = 0; b < 8; b++) MEM[idx + 24 + b] = (u8)(v >> (8 * (7 - b)));
     } pc++; goto next;
 op_bnz:    if (A) { pc = i->imm; goto next; } pc++; goto next;
 op_returndata: { u64 off = A, len = B;
     if (off + len > MEM_SIZE) __rt_trap("memory out of range");
+    if (len) GROW(off + len);
     __rt_return(MEM + off, len); }
 
 #else /* 256-bit */
@@ -286,8 +298,8 @@ op_cdload: { u64 far = B.w[1] | B.w[2] | B.w[3], idx = B.w[0];
     }
     A = t; } pc++; goto next;
 op_cdsize: set_low(&A, CALLDATA_LEN); pc++; goto next;
-op_mload:  { if (A.w[1] | A.w[2] | A.w[3]) __rt_trap("memory out of range");
-    u64 idx = checked_index(B.w[0]);
+op_mload:  { if (B.w[1] | B.w[2] | B.w[3]) __rt_trap("memory out of range");
+    u64 idx = checked_index(B.w[0]); GROW(idx + 32);
     for (int limb = 3; limb >= 0; limb--) {
         u64 v = 0;
         for (int b = 0; b < 8; b++)
@@ -296,7 +308,7 @@ op_mload:  { if (A.w[1] | A.w[2] | A.w[3]) __rt_trap("memory out of range");
     }
     A = t; } pc++; goto next;
 op_mstore: { if (A.w[1] | A.w[2] | A.w[3]) __rt_trap("memory out of range");
-    u64 idx = checked_index(A.w[0]);
+    u64 idx = checked_index(A.w[0]); GROW(idx + 32);
     for (int limb = 3; limb >= 0; limb--)
         for (int b = 0; b < 8; b++)
             MEM[idx + (3 - limb) * 8 + b] = (u8)(B.w[limb] >> (8 * (7 - b)));
@@ -304,13 +316,13 @@ op_mstore: { if (A.w[1] | A.w[2] | A.w[3]) __rt_trap("memory out of range");
 op_bnz:    if (!IS_ZERO(A)) { pc = i->imm; goto next; } pc++; goto next;
 op_returndata: { u64 off = A.w[0], len = B.w[0];
     if (off + len > MEM_SIZE) __rt_trap("memory out of range");
+    if (len) GROW(off + len);
     __rt_return(MEM + off, len); }
 
 #endif
 
 op_j:      pc = i->imm; goto next;
 op_call:   if (rsp >= RSTACK_LIMIT) __rt_trap("return stack overflow");
-           if (base + i->a + i->b > STACK_LIMIT) __rt_trap("stack overflow");
            ret_pc[rsp] = (unsigned)(pc + 1);
            ret_k[rsp] = i->a;
            rsp++;
