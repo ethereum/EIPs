@@ -1,9 +1,10 @@
 import json
 from typing import Any, Callable
 
-from remerkleable.progressive import ProgressiveList
+from remerkleable.progressive import ProgressiveByteList, ProgressiveList
 from remerkleable.tree import Hasher
 
+from ssz_signing import Root
 from ssz_types import (
     FRAME_TX_TYPE, PROOF, VERIFY,
     BasicFrame, BasicFrameReceipt, Frame, FrameGasAmounts, FrameReceipt, FrameTransactionReceipt,
@@ -15,7 +16,7 @@ from tx_hashes import (
 )
 from vectors import (
     SCENARIOS, SENDER_ADDRESS, VECTORS_PATH, VERIFIER_ADDRESS,
-    Proof, Root, build_vectors, frame_transaction, proof_frame, sender_frame, to_hex, verify_frame,
+    build_vectors, frame_transaction, proof_frame, sender_frame, to_hex, verify_frame,
 )
 
 
@@ -68,20 +69,20 @@ def test_partial():
     partial = vector['partial']
 
     signing_preimage = bytes.fromhex(partial['signingPreimage'][2:])
-    assert len(signing_preimage) == 65
-    payload_root = signing_preimage[1:33]
+    assert len(signing_preimage) == 64
+    payload_root = signing_preimage[:32]
     assert to_hex(payload_root) == vector['payloadRoot']
-    assert to_hex(keccak256(signing_preimage)) == vector['sigHash']
+    assert to_hex(Hasher.sha256(signing_preimage)) == vector['sigHash']
 
     proof_roots = [
         bytes.fromhex(proof_input['root'][2:]) if 'root' in proof_input
-        else Proof(bytes.fromhex(proof_input['proof'][2:])).hash_tree_root()
+        else ProgressiveByteList(bytes.fromhex(proof_input['proof'][2:])).hash_tree_root()
         for proof_input in partial['proofInputs']
     ]
-    proofs_root = ProgressiveList(hash=Hasher.keccak256)[Root](proof_roots).hash_tree_root()
+    proofs_root = ProgressiveList[Root](proof_roots).hash_tree_root()
     assert to_hex(proofs_root) == vector['proofsRoot']
 
-    tx_root = keccak256(payload_root + proofs_root)
+    tx_root = Hasher.sha256(payload_root + proofs_root)
     assert to_hex(tx_root) == vector['txRoot']
     assert to_hex(keccak256(bytes([FRAME_TX_TYPE]) + tx_root)) == vector['txHash']
 
@@ -164,7 +165,7 @@ def test_receipts():
     ))
     assert Receipt.decode_bytes(receipt.encode_bytes()) == receipt
     assert receipt_trie_value(receipt) == bytes([FRAME_TX_TYPE]) + receipt.hash_tree_root()
-    assert to_hex(receipt.hash_tree_root()) == '0xf16c1d2622a3367c398d05b53fba6ed8e582baf2a698e445d4746e99a70e23bc'
+    assert to_hex(receipt.hash_tree_root()) == '0x3f3e7983830488e65ac01775115047df92b1d644a089de428c2235f4124ea779'
 
 
 if __name__ == '__main__':

@@ -9,7 +9,7 @@ keccak256 = Hasher.keccak256
 
 
 def compute_sig_hash(tx: Transaction) -> Hash32:
-    return Hash32(compute_ssz_sig_hash(tx.payload, DOMAIN_FRAME_TX, Hasher.keccak256))
+    return compute_ssz_sig_hash(tx.payload, DOMAIN_FRAME_TX, Hasher.sha256)
 
 
 def compute_tx_hash(tx: Transaction) -> Hash32:

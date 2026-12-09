@@ -2,8 +2,6 @@ import json
 from os import path as os_path
 from typing import Any, Sequence
 
-from remerkleable.byte_arrays import Bytes32
-from remerkleable.progressive import ProgressiveByteList
 from remerkleable.tree import Hasher
 
 from ssz_signing import SSZ_SIGNING_PREFIXES, Domain, SigningData
@@ -20,9 +18,6 @@ SENDER_ADDRESS = bytes.fromhex('11' * 20)
 VERIFIER_ADDRESS = bytes.fromhex('22' * 20)
 RECIPIENT_ADDRESS = bytes.fromhex('33' * 20)
 BLOB_VERSIONED_HASH = bytes.fromhex('010657f37554c781402a22917dee2f75def7ab966d7b770905398eba3c444014')
-
-Proof = ProgressiveByteList(hash=Hasher.keccak256)
-Root = Bytes32(hash=Hasher.keccak256)
 
 
 def proof_frame(key: int, msg: int, proof: bytes) -> Frame:
@@ -108,7 +103,7 @@ def make_vector(name: str, tx: Any) -> dict:
 def make_partial(tx: Any) -> dict:
     signing_data = SigningData(object_root=tx.payload.hash_tree_root(), domain=Domain(DOMAIN_FRAME_TX + b'\x00' * 28))
     return {
-        'signingPreimage': to_hex(SSZ_SIGNING_PREFIXES[Hasher.keccak256] + signing_data.encode_bytes()),
+        'signingPreimage': to_hex(SSZ_SIGNING_PREFIXES[Hasher.sha256] + signing_data.encode_bytes()),
         'proofInputs': [
             {'root': to_hex(tx.proofs[0].hash_tree_root())},
             *({'proof': to_hex(proof)} for proof in list(tx.proofs)[1:]),

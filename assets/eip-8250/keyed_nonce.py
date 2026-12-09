@@ -7,10 +7,11 @@ from typing import Sequence
 current_dir = os_path.dirname(os_path.realpath(__file__))
 path.append(current_dir + '/../eip-8141')
 
+from ssz_signing import Root  # noqa: E402
 from ssz_types import BasicFrameTransactionPayload, FrameTxFees, Transaction, TransactionPayload  # noqa: E402
 from vectors import (  # noqa: E402
     BLOB_VERSIONED_HASH, EMPTY_PROOF, EXPLICIT_PROOF, SENDER_ADDRESS, SIGHASH_PROOF,
-    Root, make_partial, make_vector, proof_frame, sender_frame, to_hex, verify_frame, write_vectors,
+    make_partial, make_vector, proof_frame, sender_frame, to_hex, verify_frame, write_vectors,
 )
 
 VECTORS_PATH = os_path.join(current_dir, 'transaction-hash-vectors.json')
