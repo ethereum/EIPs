@@ -7,6 +7,8 @@ pip install "eth-remerkleable @ git+https://github.com/etan-status/remerkleable@
 python tests.py
 ```
 
+The library takes Keccak-256 from `hashlib`, which needs OpenSSL 3.2 or newer.
+
 | File | Content |
 | - | - |
 | `ssz_types.py` | The SSZ types of the specification |
