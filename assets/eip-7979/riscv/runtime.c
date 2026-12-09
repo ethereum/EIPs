@@ -1,4 +1,4 @@
-/* Freestanding runtime shared by the interpreter and the AOT output.
+/* Freestanding runtime shared by the interpreters and the translators.
  *
  * No libc: _start, two syscalls, a hex printer.  The program's code
  * and calldata are linked in from a generated prog_data.c.  Keeping
@@ -8,7 +8,7 @@
  * Two targets from one file.  Default: Linux user mode under
  * qemu-riscv64 (write and exit syscalls).  With -DZISK (and zisk.ld,
  * -mcmodel=medany): the Zisk zkVM emulator, where output is a
- * memory-mapped UART at 0xa0000200, exit is the same ecall 93, and
+ * memory-mapped UART at 0xa0400200, exit is the same ecall 93, and
  * _start must set up its own stack.
  */
 typedef unsigned long u64;
@@ -17,7 +17,7 @@ extern void evm_entry(void);
 
 unsigned char MEM[1 << 20]             /* EVM memory; aligned so the   */
     __attribute__((aligned(32)));      /* LLVM cell may load words     */
-unsigned char FRAME[1024 * 32];        /* 256-bit AOT data stack       */
+unsigned char FRAME[1024 * 32];        /* 256-bit translated data stack */
 
 static long sys(long n, long a, long b, long c)
 {
@@ -32,7 +32,7 @@ static long sys(long n, long a, long b, long c)
 #ifdef ZISK
 static void out(const char *s, u64 n)
 {
-    volatile unsigned char *uart = (volatile unsigned char *)0xa0000200;
+    volatile unsigned char *uart = (volatile unsigned char *)0xa0400200;
     for (u64 i = 0; i < n; i++)
         *uart = (unsigned char)s[i];
 }
@@ -71,8 +71,8 @@ void __rt_trap(const char *msg)
 }
 
 #ifdef ZISK
-/* ziskemu enters at 0x80000000 with no stack: point sp at the region
- * zisk.ld reserves, then proceed as usual. */
+/* ziskemu enters at 0x90000000 with no stack: point sp at the top
+ * zisk.ld names, then proceed as usual. */
 asm(".section .text.init, \"ax\"\n"
     ".globl _start\n"
     "_start:\n"
