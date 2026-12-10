@@ -5,8 +5,8 @@ from remerkleable.progressive import CompatibleUnion, ProgressiveList
 
 from ssz_types import (
     DEFAULT, PROOF, SENDER, VERIFY,
-    BasicFrame, BasicFrameTransactionPayload, Frame, FrameGasAmounts, FrameTxFees, ImplicitTargetFrame,
-    ProofClaim, ProofFrame, Transaction, TransactionPayload,
+    BasicFrame, BasicFrameTransactionPayload, ExecutionAddress, Frame, FrameGasAmounts, FrameTxFees,
+    Transaction, TransactionPayload,
 )
 
 OFFSET_SIZE = 4
@@ -37,9 +37,6 @@ BASIC_FRAME_NAMES = ['Proof frame', 'Sender validation frame', 'Execution frame'
 FRAME_LABELS = {
     'limits.execution': 'execution gas',
     'limits.state': 'state gas',
-    'claim.key': 'claim',
-    'claim.msg': 'claim',
-    'proof_length': 'proof length',
 }
 
 
@@ -91,25 +88,18 @@ def print_table(title: str, rows: dict, total_label: str, width: int):
     print()
 
 
-def call_frame(mode: int, target: Any, execution: int, state: int = 0, value: int = 0, data: bytes = b'') -> Frame:
-    fields = dict(mode=mode, flags=0, limits=FrameGasAmounts(execution=execution, state=state), value=value, data=data)
-    if target is None:
-        return Frame(selector=0x02, data=ImplicitTargetFrame(**fields))
-    return Frame(selector=0x01, data=BasicFrame(target=target, **fields))
+def call_frame(mode: int, target: bytes, execution: int, state: int = 0, value: int = 0, data: bytes = b'') -> Frame:
+    limits = FrameGasAmounts(execution=execution, state=state)
+    frame = BasicFrame(mode=mode, flags=0, target=target, limits=limits, value=value, data=data)
+    return Frame(selector=0x01, data=frame)
 
 
 def example_transaction(extra_frames: Sequence[Frame] = ()) -> Transaction:
     signature = bytes(65)
+    claim = SENDER_ADDRESS.rjust(32, b'\x00') + bytes(32)
     frames = [
-        Frame(selector=0x03, data=ProofFrame(
-            mode=PROOF,
-            flags=0,
-            target=SECP256K1_VERIFIER_ADDRESS,
-            limits=FrameGasAmounts(execution=3_100, state=0),
-            claim=ProofClaim(key=SENDER_ADDRESS.rjust(32, b'\x00'), msg=bytes(32)),
-            proof_length=len(signature),
-        )),
-        call_frame(VERIFY, None, 50_000),
+        call_frame(PROOF, SECP256K1_VERIFIER_ADDRESS, 3_100, data=claim + len(signature).to_bytes(4, 'big')),
+        call_frame(VERIFY, ExecutionAddress(), 50_000),
         call_frame(SENDER, RECIPIENT_ADDRESS, 0, value=10**18),
         *extra_frames,
     ]

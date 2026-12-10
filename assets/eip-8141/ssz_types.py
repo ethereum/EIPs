@@ -1,4 +1,4 @@
-from remerkleable.basic import uint8, uint32, uint64, uint256
+from remerkleable.basic import uint8, uint64, uint256
 from remerkleable.byte_arrays import ByteVector, Bytes32
 from remerkleable.complex import Container, List
 from remerkleable.progressive import CompatibleUnion, ProgressiveByteList, ProgressiveContainer, ProgressiveList
@@ -21,11 +21,6 @@ class FrameGasAmounts(ProgressiveContainer(active_fields=[1] * 2)):
     state: uint64
 
 
-class ProofClaim(Container):
-    key: Bytes32
-    msg: Bytes32
-
-
 class BasicFrame(ProgressiveContainer(active_fields=[1] * 6)):
     mode: uint8
     flags: uint8
@@ -35,27 +30,8 @@ class BasicFrame(ProgressiveContainer(active_fields=[1] * 6)):
     data: ProgressiveByteList
 
 
-class ImplicitTargetFrame(ProgressiveContainer(active_fields=[1, 1, 0, 1, 1, 1])):
-    mode: uint8
-    flags: uint8
-    limits: FrameGasAmounts
-    value: uint256
-    data: ProgressiveByteList
-
-
-class ProofFrame(ProgressiveContainer(active_fields=[1, 1, 1, 1, 0, 0, 1, 1])):
-    mode: uint8
-    flags: uint8
-    target: ExecutionAddress
-    limits: FrameGasAmounts
-    claim: ProofClaim
-    proof_length: uint32
-
-
 class Frame(CompatibleUnion({
     0x01: BasicFrame,
-    0x02: ImplicitTargetFrame,
-    0x03: ProofFrame,
 })):
     pass
 

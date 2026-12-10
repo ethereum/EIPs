@@ -7,8 +7,8 @@ from remerkleable.tree import Hasher
 from ssz_signing import SSZ_SIGNING_PREFIXES, Domain, SigningData
 from ssz_types import (
     FRAME_TX_TYPE, PROOF, SENDER, VERIFY,
-    BasicFrame, BasicFrameTransactionPayload, Frame, FrameGasAmounts, FrameTxFees, ImplicitTargetFrame,
-    ProofClaim, ProofFrame, Transaction, TransactionPayload,
+    BasicFrame, BasicFrameTransactionPayload, ExecutionAddress, Frame, FrameGasAmounts, FrameTxFees,
+    Transaction, TransactionPayload,
 )
 from tx_hashes import DOMAIN_FRAME_TX, compute_sig_hash, compute_tx_hash
 
@@ -21,20 +21,21 @@ BLOB_VERSIONED_HASH = bytes.fromhex('010657f37554c781402a22917dee2f75def7ab966d7
 
 
 def proof_frame(key: int, msg: int, proof: bytes) -> Frame:
-    return Frame(selector=0x03, data=ProofFrame(
+    return Frame(selector=0x01, data=BasicFrame(
         mode=PROOF,
         flags=0,
         target=VERIFIER_ADDRESS,
         limits=FrameGasAmounts(execution=8_000, state=0),
-        claim=ProofClaim(key=key.to_bytes(32, 'big'), msg=msg.to_bytes(32, 'big')),
-        proof_length=len(proof),
+        value=0,
+        data=key.to_bytes(32, 'big') + msg.to_bytes(32, 'big') + len(proof).to_bytes(4, 'big'),
     ))
 
 
 def verify_frame(state_gas: int = 0) -> Frame:
-    return Frame(selector=0x02, data=ImplicitTargetFrame(
+    return Frame(selector=0x01, data=BasicFrame(
         mode=VERIFY,
         flags=0x3,
+        target=ExecutionAddress(),
         limits=FrameGasAmounts(execution=80_000, state=state_gas),
         value=0,
         data=bytes.fromhex('12345678'),

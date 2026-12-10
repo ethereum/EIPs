@@ -6,9 +6,9 @@ from remerkleable.tree import Hasher
 
 from ssz_signing import Root
 from ssz_types import (
-    FRAME_TX_TYPE, PROOF, VERIFY,
-    BasicFrame, BasicFrameReceipt, Frame, FrameGasAmounts, FrameReceipt, FrameTransactionReceipt,
-    ImplicitTargetFrame, Log, ProofClaim, ProofFrame, Receipt, Transaction,
+    FRAME_TX_TYPE, PROOF,
+    BasicFrame, BasicFrameReceipt, ExecutionAddress, Frame, FrameGasAmounts, FrameReceipt, FrameTransactionReceipt,
+    Log, Receipt, Transaction,
 )
 from tx_hashes import (
     compute_tx_hash, keccak256, receipt_trie_value, transaction_trie_value,
@@ -60,7 +60,7 @@ def test_vectors():
         tx = frame_transaction(**SCENARIOS[name])
         frames = tx.payload.data().frames
         replaced = [i for i, proof in enumerate(tx.proofs) if proof != mixed.proofs[i]]
-        assert [frames[i].data().claim.msg == bytes(32) for i in replaced] == [sighash]
+        assert [frames[i].data().data[32:64] == bytes(32) for i in replaced] == [sighash]
 
 
 def test_partial():
@@ -97,10 +97,14 @@ def test_ssz_form():
         tx.proofs = proofs
         return tx
 
-    limits = FrameGasAmounts(execution=8_000, state=0)
-    claim = ProofClaim(key=(1).to_bytes(32, 'big'), msg=(3).to_bytes(32, 'big'))
+    def with_proof_frame(target: bytes, data: bytes, value: int = 0) -> Transaction:
+        limits = FrameGasAmounts(execution=8_000, state=0)
+        frame = BasicFrame(mode=PROOF, flags=0, target=target, limits=limits, value=value, data=data)
+        return with_frames([Frame(selector=0x01, data=frame), verify_frame(), sender_frame()], [proof])
+
+    claim = (1).to_bytes(32, 'big') + (3).to_bytes(32, 'big')
     proof = bytes.fromhex('0001')
-    proof_fields = dict(target=VERIFIER_ADDRESS, limits=limits, claim=claim, proof_length=len(proof))
+    length = len(proof).to_bytes(4, 'big')
 
     assert not refuses(frame_transaction(**SCENARIOS['mixed']))
     assert not refuses(with_frames([proof_frame(1, 3, proof), verify_frame(), sender_frame()], [proof]))
@@ -112,18 +116,16 @@ def test_ssz_form():
         bytes([FRAME_TX_TYPE]) + (9).to_bytes(4, 'little') + tx_payload[4:8] + b'\x00' + tx_payload[8:]
     ), Exception)
 
-    assert refuses(with_frames([
-        Frame(selector=0x01, data=BasicFrame(mode=PROOF, flags=0, target=VERIFIER_ADDRESS, limits=limits, value=0)),
-        verify_frame(), sender_frame(),
-    ], [proof]))
-    assert refuses(with_frames([
-        Frame(selector=0x02, data=ImplicitTargetFrame(mode=PROOF, flags=0, limits=limits, value=0)),
-        verify_frame(), sender_frame(),
-    ], [proof]))
-    assert refuses(with_frames([
-        Frame(selector=0x03, data=ProofFrame(mode=VERIFY, flags=0, **proof_fields)),
-        verify_frame(), sender_frame(),
-    ], []))
+    assert not refuses(with_proof_frame(VERIFIER_ADDRESS, claim + length))
+    assert not refuses(with_proof_frame((0x81a1).to_bytes(20, 'big'), claim + length))
+    assert refuses(with_proof_frame(VERIFIER_ADDRESS, claim + length, value=1))
+    assert refuses(with_proof_frame(ExecutionAddress(), claim + length))
+    assert refuses(with_proof_frame(VERIFIER_ADDRESS, claim))
+    assert refuses(with_proof_frame(VERIFIER_ADDRESS, claim + proof))
+    assert refuses(with_proof_frame(VERIFIER_ADDRESS, claim + length[1:]))
+    assert refuses(with_proof_frame(VERIFIER_ADDRESS, claim + length + b'\x00'))
+    assert refuses(with_proof_frame(VERIFIER_ADDRESS, claim + length[::-1]))
+    assert refuses(with_proof_frame(VERIFIER_ADDRESS, claim + b'\x01' + length[1:]))
 
     frames = [proof_frame(1, 3, proof), proof_frame(2, 3, proof), verify_frame(), sender_frame()]
     assert not refuses(with_frames(frames, [proof, proof]))

@@ -62,7 +62,7 @@ def test_vectors():
         tx = frame_transaction(**SCENARIOS[name])
         frames = tx.payload.data().frames
         replaced = [i for i, proof in enumerate(tx.proofs) if proof != mixed.proofs[i]]
-        assert [frames[i].data().claim.msg == bytes(32) for i in replaced] == [sighash]
+        assert [frames[i].data().data[32:64] == bytes(32) for i in replaced] == [sighash]
 
 
 def test_nonce_fields():
