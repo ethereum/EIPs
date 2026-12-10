@@ -19,7 +19,7 @@ EIP-8141 lets an account authorize a transaction with a post-quantum signature, 
 
 ML-DSA is that signature. FIPS 204 was published as a final standard in August 2024, and ML-DSA-44 has the smallest encodings of its three parameter sets: a 1312-byte public key and a 2420-byte signature, 3732 bytes of proof in a proof frame.
 
-ML-DSA is also the post-quantum scheme the wider signing ecosystem is converging on. [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) registers ML-DSA-44 for COSE as algorithm `-48`, the identifier family that WebAuthn uses to name credential algorithms, and hardware security modules and cloud key management services sign with it (TBD: cite specific products). An account whose key is an ML-DSA-44 key can therefore later also accept post-quantum passkeys: a contract verifier checks a WebAuthn assertion over `authenticatorData || SHA-256(clientDataJSON)` with an ML-DSA-44 precompile, as passkey verifiers use `P256VERIFY` ([EIP-7951](./eip-7951.md)) today.
+ML-DSA is also the post-quantum scheme the wider signing ecosystem is converging on. [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) registers ML-DSA-44 for COSE as algorithm `-48`, the identifier family that WebAuthn uses to name credential algorithms, and hardware security modules and cloud key management services sign with it (TBD: cite specific products).
 
 ## Specification
 
@@ -78,11 +78,19 @@ The proof has a fixed length, so the canonical signature hash, which commits to 
 
 `MLDSA44_VERIFIER_GAS` is TBD pending benchmarks across clients and CPU architectures. As a data point, OpenSSL 4.1.0 (`openssl speed`, Apple M2 Max) measured an ML-DSA-44 verification at 63–69 µs and a P-256 verification at 52–57 µs, a ratio of about 1.2, which against the 6900 gas of `P256VERIFY` suggests about 8300 gas. OpenSSL's P-256 is assembly-optimized and its ML-DSA is portable C, so vectorized ML-DSA implementations are expected to narrow the gap; the pure-Rust `fips204` 0.4.6 crate measured 66 µs on the same machine.
 
+### Protocol verifier
+
+ML-DSA-44 is a protocol verifier for the reasons the secp256k1 and P-256 verifiers of EIP-8141 are, none of which depends on aggregation:
+
+- **Validation without execution.** A node checks the claim natively, before reading any state and without executing EVM code. An account could verify ML-DSA-44 in a contract verifier instead, but every node would then have to execute that verifier to admit the transaction to its mempool.
+- **Known semantics.** Every client knows what the claim means, so it can cache verdicts, apply mempool rules to the signer, and test for the claim with `HASCLAIM`.
+- **A narrow interface.** The input has a fixed length and a 32-byte message, nothing can call the verifier, and its cost does not depend on its input.
+
 ### Claim-only
 
 EIP-8141 keeps protocol verifiers claim-only so that a post-quantum signature verified from calldata cannot escape aggregation, so that their pricing is independent of the precompiles, and so that a later EIP can add a dependency the block's aggregate must cover. All three hold here.
 
-As a protocol verifier, ML-DSA-44 is declarative and stateless: a node checks the claim before reading any state and without executing EVM code, and every client knows its semantics. A contract verifier calling an ML-DSA precompile would also be pure, but the mempool would have to execute it.
+This EIP does not aggregate ML-DSA-44 claims, but a claim is a statement about the transaction rather than a step of its execution, so a leanSTARK proof of the verification, under EIP-8288's `LEANSTARK_SCHEME`, can later cover it and let a block drop the 3732-byte proof. Proving an ML-DSA-44 verification costs more than proving a hash-based signature, since its SHAKE expansion and modular arithmetic are not native to the proof system, so whether aggregating it pays is left to measurement.
 
 ### Pure ML-DSA
 
