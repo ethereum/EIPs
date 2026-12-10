@@ -88,7 +88,7 @@ ML-DSA-44 is a protocol verifier for the reasons the secp256k1 and P-256 verifie
 
 ### Claim-only
 
-Like the protocol verifiers of EIP-8141, `MLDSA44_VERIFIER` is claim-only, so that a signature verified from calldata cannot escape aggregation, its pricing is independent of the precompiles, and a later EIP can add a dependency that the block's aggregate must cover.
+Like the protocol verifiers of EIP-8141, `MLDSA44_VERIFIER` is claim-only, so that its signatures stay claims an aggregate can cover rather than inputs to execution, its pricing is independent of the precompiles, and a later EIP can add a dependency that the block's aggregate must cover.
 
 This EIP does not aggregate ML-DSA-44 claims, but a claim is a statement about the transaction rather than a step of its execution, so a leanSTARK proof of the verification, under EIP-8288's `LEANSTARK_SCHEME`, can later cover it and let a block drop the 3732-byte proof. Proving an ML-DSA-44 verification takes an aggregator longer than proving a hash-based signature, since its SHAKE expansion and modular arithmetic are not native to the proof system, but that cost falls on the aggregator, and nodes verify the aggregate at the same cost however many claims it covers.
 
