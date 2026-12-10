@@ -123,17 +123,9 @@ Ethereum-specific cases, with vectors TBD:
 
 FIPS 204 designs ML-DSA to be strongly unforgeable under chosen-message attack: without the secret key, no one can produce a new valid signature even for a message already signed. Each signature has exactly one encoding, since `HintBitUnpack` rejects non-canonical hint encodings, and the public key is fixed by `key`. A relay therefore cannot replace an `MLDSA44_VERIFIER` proof with another valid one, which satisfies the expectation in EIP-8141 that protocol verifiers accept one encoding per signature. A signer can produce several valid signatures of one message, since hedged ML-DSA signing is randomized, and each yields a different transaction hash; only the key holder can do so.
 
-### Constant time
-
-Verification handles only public data, the public key, message, and signature, so implementations need not run in constant time.
-
 ### Denial of service
 
 The verifier does a fixed amount of work for a fixed-length input and is charged before verification. It reads no state, so a node verifies it before any state access, a transaction whose claim fails is rejected at that cost, and `MLDSA44_VERIFIER_GAS` counts against the mempool's `MAX_VERIFY_GAS` like any other proof frame.
-
-### Proving cost
-
-A zkEVM guest proves an ML-DSA-44 verification as about 100 Keccak-f[1600] permutations, about 80 of them for expanding `Â` with SHAKE128 rejection sampling, plus forward and inverse number-theoretic transforms over the 23-bit modulus `q = 8380417`. A guest without a lattice accelerator executes that modular arithmetic in software. TBD: measure cycles in a reference guest.
 
 ## Copyright
 
