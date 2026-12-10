@@ -11,7 +11,7 @@ requires: 8141
 
 ## Abstract
 
-This EIP adds `MLDSA44_VERIFIER`, a protocol verifier for [EIP-8141](./eip-8141.md) proof frames that checks an ML-DSA-44 signature as specified in FIPS 204, in its pure form with an empty context string. A proof frame names the signer by the Keccak-256 hash of its 1312-byte public key and carries the public key and the 2420-byte signature as its proof. Like the other protocol verifiers of EIP-8141, it is claim-only.
+This EIP adds `MLDSA44_VERIFIER`, a protocol verifier for [EIP-8141](./eip-8141.md) proof frames that checks an ML-DSA-44 signature as specified in FIPS 204, in its pure form with an empty context string. A proof frame names the signer by the Keccak-256 hash of its 1312-byte public key and carries the public key and the 2420-byte signature as its proof. It is claim-only: it verifies signatures only for proof frames, and any other call to it halts.
 
 ## Motivation
 
