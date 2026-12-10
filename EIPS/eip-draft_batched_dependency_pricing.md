@@ -6,12 +6,12 @@ status: Draft
 type: Standards Track
 category: Core
 created: 2026-11-13
-requires: 7805, 8141, 8288
+requires: 8141, 8288
 ---
 
 ## Abstract
 
-This EIP enables generic leanSTARK dependencies in [EIP-8288](./eip-8288.md) and lets one leaf proof establish independent claims for multiple transactions. Transactions use the same dependency scheme whether proved individually or in a batch, and follow ordinary public-mempool and inclusion-list rules. Recursive aggregation can retain any verified subset without changing transaction signatures. The EIP defines verifier resource bounds, a block dependency limit and provisional charges for shared validation costs.
+This EIP enables generic leanSTARK dependencies in [EIP-8288](./eip-8288.md) and lets one leaf proof establish independent claims for multiple transactions. Transactions use the same dependency scheme whether proved individually or in a batch, and follow ordinary public-mempool rules. Recursive aggregation can retain any verified subset without changing transaction signatures. The EIP defines verifier resource bounds, a block dependency limit and provisional charges for shared validation costs.
 
 ## Motivation
 
@@ -107,19 +107,15 @@ In addition to direct dependencies and recursive proofs, the aggregation circuit
 
 A step is one execution of the aggregation circuit producing one recursive proof. It MUST support any combination of up to `MAX_INNER_PROOFS_PER_STEP` generic leaves and recursive proofs within the other resource bounds, and reject larger counts. Each direct singleton or batch leaf counts once, including direct proofs across folded mode 0 wrappers and discarded or redundant inputs; proofs deeper in the tree do not count. Apply all resource bounds before discards. Recursion may combine more claims and proofs than these per-step and per-leaf bounds.
 
-Recursive proofs retain EIP-8288's statement `(get_deps_hash(deps), AGGREGATED_VK)` in wrappers, inclusion lists, blocks and recursive inputs. The block's `block_deps_hash` is `get_deps_hash(dependencies(block))`; empty dependency sets retain EIP-8288's empty-proof rule.
+Recursive proofs retain EIP-8288's statement `(get_deps_hash(deps), AGGREGATED_VK)` in wrappers, blocks and recursive inputs. The block's `block_deps_hash` is `get_deps_hash(dependencies(block))`; empty dependency sets retain EIP-8288's empty-proof rule.
 
-### Mempool and inclusion lists
+### Mempool
 
 A multi-claim leaf is folded into a mode 1 wrapper before public propagation. The wrapper covers exactly its listed transactions' dependencies; surplus leaf claims are discarded during aggregation. `MAX_LEANSTARK_DEPS_PER_WRAPPER` applies to mode 0 only; mode 1 generic dependency lists are bounded by the aggregation circuit's output capacity. Transaction validity and pool admission are evaluated individually. Omitting a member does not require new signatures or a new leaf proof, although the covering aggregate must be updated.
 
-A dependency-bearing inclusion-list transaction imposes an obligation only when the list supplies a valid recursive proof covering all its dependencies under the block's fork. Missing or invalid coverage does not remove dependency-free entries' obligations. Builders reuse these covering proofs as recursive inputs; no original witnesses or new leaf proofs are required.
-
-An otherwise applicable inclusion-list transaction `T` may be omitted for dependency capacity only if `len(set(dependencies(block)) | set(dependencies(T))) > MAX_DEPS_PER_BLOCK`. Transactions adding no distinct dependencies cannot be excused on this ground. Local proving capacity MUST NOT excuse an otherwise required inclusion.
-
 ### Fork transition
 
-Proof-validation caches MUST distinguish verifier keys and public statements, including `AGGREGATED_VK` for recursive proofs. Direct witnesses MUST be validated under the new rules before reuse: a generic proof of the bare `(data_hash,)` statement cannot satisfy the claim-digest statement. Recursive coverage must be rebuilt under the new key for admission, inclusion lists and blocks.
+Proof-validation caches MUST distinguish verifier keys and public statements, including `AGGREGATED_VK` for recursive proofs. Direct witnesses MUST be validated under the new rules before reuse: a generic proof of the bare `(data_hash,)` statement cannot satisfy the claim-digest statement. Recursive coverage must be rebuilt under the new key for admission and blocks.
 
 ### Activation requirements
 
@@ -127,7 +123,7 @@ Before activation:
 
 - Pin the complete proof-system specification and soundness analysis covering adversarial keys, canonical key/proof encodings, resource bounds, `DEPS_HASH`, `BATCH_HASH`, `AGGREGATED_VK` and conformance vectors.
 - Assess gas charges against shared block-validation costs and resource bounds, including transaction gas limits and validator budgets.
-- Demonstrate permitted aggregation steps, output capacity and inclusion-list construction and integration within their timing and memory budgets, including maximum committee load, latest permitted arrivals, overlaps and pruning. Publish hardware, worker counts, gas limits, schedules and safety margins before finalizing the bounds.
+- Demonstrate permitted aggregation steps and output capacity within their timing and memory budgets, including latest permitted arrivals, overlaps and pruning. Publish hardware, worker counts, gas limits, schedules and safety margins before finalizing the bounds.
 
 Use the [benchmark methodology](../assets/eip-draft_batched_dependency_pricing/benchmarks.md). Per-step bounds and dependency counts alone do not establish latency; modelled parallel speedups do not satisfy the timing requirements.
 
@@ -145,15 +141,15 @@ The block dependency limit bounds output size independently of gas-limit changes
 
 ### Pricing and prover incentives
 
-Verification charges and the proof share provisionally allocate shared validation costs; transaction data uses normal gas accounting. Mempool verification varies with wrapper composition and occurs even without inclusion. An `ecrecover` timing comparison measures relative work, not a required execution-gas conversion. Builders select optional proving work according to capacity and fees; inclusion-list obligations arrive with covering proofs and require a measured integration budget.
+Verification charges and the proof share provisionally allocate shared validation costs; transaction data uses normal gas accounting. Mempool verification varies with wrapper composition and occurs even without inclusion. An `ecrecover` timing comparison measures relative work, not a required execution-gas conversion. Builders select optional proving work according to capacity and fees.
 
-Batching reduces prover work and proof traffic without changing the per-declaration charge. Priority fees reward the block producer, not an independent leaf prover; applications may fund proving or arrange service fees off chain. Inclusion lists do not guarantee proof production for an unproven claim. A sender needs prover access for either a singleton or a batch, while accounts may retain a native-key or in-EVM fallback. Filling a batch trades latency for amortization.
+Batching reduces prover work and proof traffic without changing the per-declaration charge. Priority fees reward the block producer, not an independent leaf prover; applications may fund proving or arrange service fees off chain. A sender needs prover access for either a singleton or a batch, while accounts may retain a native-key or in-EVM fallback. Filling a batch trades latency for amortization.
 
 ## Backwards Compatibility
 
 Activation enables the reserved `LEANSTARK_SCHEME` and replaces its proposed bare `(data_hash,)` statement with `(get_claim_hash(data_hash),)`. Verifiers written for the former must adopt the new statement. The scheme-bearing dependency digest requires a new aggregation key.
 
-Frame and wrapper encodings remain unchanged. Transactions must budget the activating fork's gas charges. Mode 0 carries singleton witnesses; mode 1 carries recursive coverage for individual or batched claims, with public-mempool and inclusion-list eligibility independent of batch membership.
+Frame and wrapper encodings remain unchanged. Transactions must budget the activating fork's gas charges. Mode 0 carries singleton witnesses; mode 1 carries recursive coverage for individual or batched claims, with public-mempool eligibility independent of batch membership.
 
 ## Test Cases
 
@@ -174,9 +170,7 @@ Frame and wrapper encodings remain unchanged. Transactions must budget the activ
 | Overlapping leaves and recursive inputs under the same or different keys | Deduplicate identical triples; keep different keys distinct; reject unsupported output claims |
 | A member expires or fails pool admission | Other members remain independently admissible; reaggregation can omit its exclusive dependencies |
 | Multiple generic claims in mode 0 versus mode 1 | Enforce the direct-wrapper limit in mode 0; accept valid recursive coverage within output bounds in mode 1 |
-| Batched transaction in a public wrapper or inclusion list | Apply ordinary eligibility and coverage rules, with no batch-membership condition |
-| Inclusion list with missing or invalid covering proof | No dependency-bearing obligation without coverage; dependency-free entries retain theirs |
-| An inclusion-list transaction adds dependencies beyond the block limit | Excuse that entry for capacity; shared or empty dependencies do not excuse omission |
+| Batched transaction in a public wrapper | Apply ordinary eligibility and coverage rules, with no batch-membership condition |
 | One native or generic declaration | 5,700 or 32,700 gas respectively, excluding other transaction costs |
 | Duplicate declarations or 64 separately signed claims proved in one leaf | Charge every declaration; generic charges are 64 times 32,700 = 2,092,800 gas |
 | Rebatch or obtain a singleton proof for the same claim and key | The signed transaction and its charges do not change |
@@ -186,9 +180,9 @@ Frame and wrapper encodings remain unchanged. Transactions must budget the activ
 
 Gas charged on inclusion does not prevent unpaid mempool verification.
 
-A small step arity does not bound the number of steps or guarantee a timely block proof. Inclusion lists constrain the builder's choice, so their covering-proof availability and worst-case integration path must meet the fork's deadlines even when optional work is declined. Builder-local slowness is not an omission excuse. The final aggregate must cover every included dependency, irrespective of the proving schedule.
+A small step arity does not bound the number of steps or guarantee a timely block proof. The final aggregate must cover every included dependency, irrespective of the proving schedule.
 
-Lower protocol charges do not remove prover-availability or builder-concentration risks. Reusable public proofs and access to independent provers can reduce dependence on a particular builder, but inclusion lists protect only transactions that already have valid coverage.
+Lower protocol charges do not remove prover-availability or builder-concentration risks. Reusable public proofs and access to independent provers can reduce dependence on a particular builder.
 
 Accounts remain responsible for verifier semantics and independent claim validity. Authorization claims must bind the signer, message and required policy. A batcher cannot forge a claim under a sound selected verifier, but can withhold proving or observe transactions before propagation. Changing batcher requires no change to a transaction whose claim and verifier key are unchanged.
 
