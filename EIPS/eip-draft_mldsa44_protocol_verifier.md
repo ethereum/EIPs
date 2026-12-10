@@ -110,7 +110,7 @@ The claim's `key` is a single 32-byte word, which the 1312-byte public key does 
 
 ## Backwards Compatibility
 
-The address `0x81a4` is unassigned before activation. After activation it is a claim-only protocol verifier, and EIP-8141 transactions that do not use it are unaffected.
+No backward compatibility issues found.
 
 ## Test Cases
 
