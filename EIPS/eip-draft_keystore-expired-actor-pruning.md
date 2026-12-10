@@ -260,8 +260,8 @@ capability is taken and a *usable* key cannot be pruned. This holds for every sc
 expired `CONFIG` actor, which can no longer authorize a config change whether or not it is reaped.
 
 **No implicit authority is restored.** Deleting an explicit self-actor does not revive the implicit
-EOA self-actor: that path is gated on `FLAG_DEFAULT_EOA_REVOKED` in the account-state word, which the
-sweep never modifies.
+EOA self-actor: that path is gated on the account's code (an [EIP-7851](./eip-7851.md) `0xef0101`
+designator, which is irreversible, closes it), and the sweep never modifies code.
 
 **No false positives.** The decision reads only bits 0..207 of the visited value. By the domain
 constraint every non-actor word has bits 160..207 zero, so it is never reaped. Safety therefore rests on
