@@ -76,7 +76,7 @@ The proof has a fixed length, so the canonical signature hash, which commits to 
 
 ### Gas
 
-`MLDSA44_VERIFIER_GAS` is TBD pending benchmarks across clients and CPU architectures. As a data point, OpenSSL 4.1.0 (`openssl speed`, Apple M2 Max) measured an ML-DSA-44 verification at 63–69 µs and a P-256 verification at 52–57 µs, a ratio of about 1.2, which against the 6900 gas of `P256VERIFY` suggests about 8300 gas. OpenSSL's P-256 is assembly-optimized and its ML-DSA is portable C, so vectorized ML-DSA implementations are expected to narrow the gap; the pure-Rust `fips204` 0.4.6 crate measured 66 µs on the same machine.
+`MLDSA44_VERIFIER_GAS` is TBD pending benchmarks.
 
 ### Protocol verifier
 
