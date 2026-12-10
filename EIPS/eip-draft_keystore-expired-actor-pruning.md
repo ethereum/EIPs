@@ -64,31 +64,33 @@ deterministic walk and keeps **zero** persistent bookkeeping beyond an optional 
 ### The Pruned Domain
 
 The sweep walks only the storage trie of `KEYSTORE_ADDRESS`. This EIP targets the EIP-8130 Keystore
-layout in which every actor is one word and policy grants live in account storage, so the Keystore's
-storage is exactly two mappings of single 32-byte words:
+layout in which every actor, including a policy grant (a zero-scope actor), is one word, so the
+Keystore's storage is exactly two mappings of single 32-byte words. EIP-8130 packs each word from its
+least-significant end; bit ranges refer to the stored value as a `uint256`:
 
 ```
-_actors[actorId][account]   authenticator(20) ‖ expiry(6) ‖ scope(1) ‖ reserved(5)
-_accountState[account]      multichainSequence(8) ‖ localSequence(8) ‖ flags(1) ‖ reserved(15)
+_actors[actorId][account]   authenticator: bits 0..159    expiry: bits 160..207
+                            scope:         bits 208..215  reserved: bits 216..255
+_accountState[account]      multichainSequence: bits 0..63    localSequence: bits 64..127
+                            flags:              bits 128..135 reserved:      bits 136..255
 ```
 
-Byte offsets are from the most significant byte. Bytes 20–25 of an `actor_config` word are its
-`expiry`. Bytes 20–25 of an account-state word fall inside its `reserved` region, which EIP-8130
-requires to be zero.
+Bits 160..207 of an `actor_config` word are its `expiry`. Bits 160..207 of an account-state word fall
+inside its `reserved` region, which EIP-8130 requires to be zero.
 
 This EIP adds one normative constraint: **every word in the storage of `KEYSTORE_ADDRESS` that is not
-an `actor_config` MUST have bytes 20–25 equal to zero.** EIP-8130 already satisfies it. Any future
+an `actor_config` MUST have bits 160..207 equal to zero.** EIP-8130 already satisfies it. Any future
 Keystore field MUST respect it, and any structure that cannot (for example a sweep cursor, whose value
 is a full-entropy trie key) MUST live outside `KEYSTORE_ADDRESS`.
 
 ### Record Identification
 
 A trie walk yields a leaf's value and its hashed key, not the `(actorId, account)` preimage. The
-reaper therefore decides from the value alone. For a leaf with value `w`:
+reaper therefore decides from the value alone. For a leaf with value `w` (as a `uint256`):
 
 ```
-authenticator(w) = w[0:20]
-expiry(w)        = uint48(w[20:26])
+authenticator(w) = w & (2**160 - 1)
+expiry(w)        = (w >> 160) & (2**48 - 1)
 
 reapable(w)      = authenticator(w) != 0  and  expiry(w) != 0  and  block.timestamp > expiry(w)
 ```
@@ -96,10 +98,10 @@ reapable(w)      = authenticator(w) != 0  and  expiry(w) != 0  and  block.timest
 The decision is exact:
 
 - An `actor_config` word encodes its actor's liveness directly, so `reapable` is true exactly when
-  the actor is expired.
+  the actor is expired, whatever its scope (keys and policy grants alike).
 - Every other word has `expiry(w) == 0` by the domain constraint, so it is never reaped. This covers
   account-state words, including accounts with only sequences or flags set.
-- Non-expiring actors (`expiry == 0`), which include every `CONFIG` actor, are never reaped.
+- Non-expiring actors (`expiry == 0`) are never reaped.
 
 No marker bit, type tag, or alignment is needed, because every record kind in the domain is one word
 and the only kind that can be expired carries its expiry at a position every other kind keeps zero.
@@ -207,11 +209,12 @@ this touches validity, which is what lets the mechanism be bounded and cheap.
 actor record spread over three words (configuration, policy manager, policy commitment). Reaping that
 record meant addressing words the walk had not visited, which on the hexary trie requires the slot
 preimage, so it needed a state tree that groups adjacent slots, plus alignment and a marker bit to
-keep the full-entropy commitment from being misread. EIP-8130 now stores policy grants in account
-storage, so an actor is one word, and that whole apparatus falls away: the visited leaf is the record,
-and its value states whether it is expired.
+keep the full-entropy commitment from being misread. EIP-8130 now represents a policy grant as an
+ordinary zero-scope actor whose `actorId` commits to the policy, so every actor is one word, and that
+whole apparatus falls away: the visited leaf is the record, and its value states whether it is
+expired. Expiring policy grants are reclaimed by the same rule as expiring keys.
 
-**No marker bit.** The account-state word keeps its bytes 20–25 zero, so it can never satisfy
+**No marker bit.** The account-state word keeps its bits 160..207 zero, so it can never satisfy
 `expiry != 0`. Reusing an existing zero invariant avoids repurposing a reserved bit and leaves the
 EIP-8130 layout untouched.
 
@@ -253,15 +256,15 @@ actor loses no information.
 
 **No authority is removed.** A leaf is reaped only when `block.timestamp > expiry`; such an actor
 cannot authenticate a transaction, config change, or [ERC-1271](./eip-1271.md) signature, so no
-capability is taken and a *usable* key cannot be pruned. `CONFIG` actors cannot carry an expiry and are
-never reaped.
+capability is taken and a *usable* key cannot be pruned. This holds for every scope, including an
+expired `CONFIG` actor, which can no longer authorize a config change whether or not it is reaped.
 
 **No implicit authority is restored.** Deleting an explicit self-actor does not revive the implicit
 EOA self-actor: that path is gated on `FLAG_DEFAULT_EOA_REVOKED` in the account-state word, which the
 sweep never modifies.
 
-**No false positives.** The decision reads only bytes 0–25 of the visited value. By the domain
-constraint every non-actor word has bytes 20–25 zero, so it is never reaped. Safety therefore rests on
+**No false positives.** The decision reads only bits 0..207 of the visited value. By the domain
+constraint every non-actor word has bits 160..207 zero, so it is never reaped. Safety therefore rests on
 that constraint, which is why it is normative and why structures with full-entropy values, such as a
 sweep cursor, MUST live outside `KEYSTORE_ADDRESS`.
 
