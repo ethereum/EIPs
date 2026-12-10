@@ -45,9 +45,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "yul-compiler"))
 
-from compile import compile_yul                     # noqa: E402
 from run7979 import execute                         # noqa: E402
-from evm64 import compile_yul64                     # noqa: E402
+from asm import Hand                                # noqa: E402
+from evm64 import compile_yul, compile_yul64        # noqa: E402
 from jit import Translate64, Translate256           # noqa: E402
 from aot import Translate64 as Aot64, Translate256 as Aot256  # noqa: E402
 from stream import Stream64, loop_table                # noqa: E402
@@ -211,6 +211,9 @@ def word(v):
 #   xorshift       the shifter and the logic unit: the hash mixer's mix
 #   euclid         the divider, in a data-dependent loop, called per pair
 #   store and sum  the memory unit alone: n words stored, then summed
+#   state machine  jumps between states: the 3n + 1 walk, each state a
+#                  subroutine that the last one jumps or falls into
+#   fibonacci      calls that cannot be compiled away: the recursion
 def mulchain_oracle(n, mask):
     s = 0
     for i in range(n):
@@ -246,6 +249,64 @@ def euclid_oracle(n, mask):
 
 def sum_oracle(n, mask):
     return (n * (n + 1) // 2) & mask
+
+
+def walk_oracle(n, mask):
+    total = 0
+    for i in range(1, n + 1):
+        while i > 1:
+            i = i // 2 if i % 2 == 0 else 3 * i + 1
+            total += 1
+    return total & mask
+
+
+def fib_oracle(n, mask):
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a & mask
+
+
+# The state machine is assembled by hand (asm.py): the compiler makes
+# every transfer between subroutines a call.  run(n) adds up, for i
+# from n down to 1, the steps of the 3n + 1 walk from i to 1.  The walk
+# is a machine of four states -- START, TEST, EVEN and ODD -- and HALT.
+# In the EIP-7979 code each is a subroutine, entered by a jump or by
+# falling into it, and HALT's RETURNSUB returns to START's caller.  In
+# the legacy code they are blocks, and HALT's return is a dynamic jump.
+OUT = "push0 mstore push 32 push0 return"
+STATES = """
+    TEST: {dest} push 2 dup3 lt push @HALT jumpi   ; n s: done at 1
+          dup2 push 1 and push @ODD jumpi           ; odd?
+    EVEN: {dest} swap1 push 1 shr                 ; n / 2
+          swap1 push 1 add push @TEST jump
+     ODD: {dest} swap1 push 3 mul push 1 add      ; 3n + 1
+          swap1 push 1 add push @TEST jump
+"""
+MACHINE = Hand(legacy="""
+          push @BACK push0 calldataload push @RUN jump
+    BACK: jumpdest """ + OUT + """
+     RUN: jumpdest push 0 swap1                     ; total i
+    NEXT: jumpdest dup1 iszero push @DONE jumpi
+          push @HERE dup2 push @START jump          ; steps of the walk from i
+    HERE: jumpdest swap1 swap2 add swap1            ; total + steps, i
+          push 1 swap1 sub push @NEXT jump          ; i - 1
+    DONE: jumpdest pop swap1 jump
+   START: jumpdest push 0                           ; n s, and on into TEST
+""" + STATES.format(dest="jumpdest") + """
+    HALT: jumpdest swap1 pop swap1 jump             ; s, to the return address
+""", new="""
+          push0 calldataload push @RUN callsub """ + OUT + """
+     RUN: calldest push 0 swap1                     ; total i
+    NEXT: jumpdest dup1 iszero push @DONE jumpi
+          dup1 push @START callsub                  ; steps of the walk from i
+          swap1 swap2 add swap1                     ; total + steps, i
+          push 1 swap1 sub push @NEXT jump          ; i - 1
+    DONE: jumpdest pop returnsub
+   START: calldest push 0                           ; n s, and on into TEST
+""" + STATES.format(dest="calldest") + """
+    HALT: calldest swap1 pop returnsub              ; s, to START's caller
+""")
 
 
 KERNELS = [
@@ -315,6 +376,17 @@ KERNELS = [
             }
         }
     }""", word(3000), sum_oracle, 3000),
+
+    ("state machine", MACHINE, word(150), walk_oracle, 150),
+
+    ("fibonacci", """{
+        mstore(0, fib(calldataload(0)))
+        return(0, 32)
+        function fib(n) -> r {
+            if lt(n, 2) { r := n leave }
+            r := add(fib(sub(n, 1)), fib(sub(n, 2)))
+        }
+    }""", word(17), fib_oracle, 17),
 ]
 
 

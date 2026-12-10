@@ -463,3 +463,38 @@ does at either limit; the AOT now does the same.
 Store and sum pays most for memory: 100 instructions an iteration at
 64 bits (151 for the JIT, 115 for LLVM) and 310 at 256 (738, 330).
 
+## Status, 10 December 2026: entering a subroutine without a call
+
+A jump or a fall into a `CALLDEST` enters a subroutine with no return
+address (`jit.py`, `annotate` and `enter`).  The translator now takes
+them.
+
+- Subroutines joined by such an entry with nothing left beneath the
+  arguments share one frame, and are a *group* for passes 5 and 6: one
+  register base, one way of keeping `ra`, one place in the call graph.
+  Entering is a jump to the label after the prologue.  An entry that
+  leaves items beneath counts as a call that moves the frame up.
+- A subroutine that is entered so, or enters another, is not inlined.
+- A backward jump to a `CALLDEST` is not a loop for passes 2 and 9: at
+  256 bits a loop made of jumps between subroutines keeps none of its
+  variables in groups.  That is the state machine kernel's 1.5x behind
+  the optimizer.
+- The gas test at a backward jump covers these jumps: around any cycle
+  of them one is backward.
+
+Two bugs, older than this note, surfaced on the way and are fixed.
+Pass 4 charged the block after a call in the block before it, though
+a callee that halts never reaches it: such a program ran out of gas
+with exactly the gas it needed.  And an inlined subroutine whose one
+`RETURNSUB` was not its last instruction fell from its return into the
+code after it: with a halting block there, it halted.
+
+Where the limits are not decided at translation the AOT now does as
+`jit.py` does, and emits such a subroutine twice: once with one test
+of the stack where it is entered, against its deepest path, and once,
+for an entry that fails that test, with a test in every block.  On
+fibonacci that is 30 instructions a call where a test in every block
+made it 34; the streaming translator's 28 is still ahead, since with
+a cycle in the call graph this translator saves every register across
+a call.
+

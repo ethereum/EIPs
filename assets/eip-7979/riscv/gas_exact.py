@@ -18,8 +18,7 @@ import jit                                          # noqa: E402
 import stream                                       # noqa: E402
 import harness as H                                 # noqa: E402
 import llvm                                         # noqa: E402
-from compile import compile_yul                     # noqa: E402
-from evm64 import compile_yul64                     # noqa: E402
+from evm64 import compile_yul, compile_yul64        # noqa: E402
 from ir import translate_ir                         # noqa: E402
 from run7979 import execute                         # noqa: E402
 from test_translator import EXAMPLES                # noqa: E402

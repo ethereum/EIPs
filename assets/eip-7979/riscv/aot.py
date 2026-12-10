@@ -105,6 +105,7 @@ Not here: live-only saves, and the refinements the design note's
 status section lists.  Subset and placeholder opcodes as in jit.py;
 raises on the rest.
 """
+import copy
 import heapq
 
 from jit import (annotate, block_gas, block_need, size_of, INFO, TWIN_OF, GAS_LIMIT,
@@ -274,7 +275,7 @@ class Aot(Translator):
             last = bpcs[-1]
             if code[last] in (JUMP, JUMPI):
                 d = self.branch_dest(last)
-                if d < last:
+                if d < last and code[d] != CALLDEST:
                     span[d] = span.get(d, 0) + 1
                     span[last + 1] = span.get(last + 1, 0) - 1
         wants, depth = {}, 0                      # entry -> value -> uses
@@ -292,26 +293,60 @@ class Aot(Translator):
         for pc, dest in n.callsite.items():
             k = self.base(pc) + n.offset[pc] - 1 - n.inputs[dest]
             sites[n.entry[pc]].append((dest, k))
-        order, state = [], {}                     # 1 open, 2 done
+        # A jump or a fall into a CALLDEST enters a subroutine without
+        # a call (jit.py, annotate).  With nothing of the frame left
+        # beneath the arguments the two subroutines share one frame:
+        # they are one group, with one register base and one way of
+        # keeping ra, and entering is a jump.  With k items beneath it
+        # is, for these analyses, a call that moves the frame up by k.
+        group = {e: e for e in n.inputs}          # entry -> its group's
+
+        def find(e):
+            while group[e] != e:
+                group[e] = group[group[e]]
+                e = group[e]
+            return e
+        moves = {e: [] for e in n.inputs}         # entries, k beneath
+        self.entered, self.enters = set(), set()
+        for (src, dest), off in n.enter.items():
+            e = None if src is None else n.entry[src]
+            k = n.inputs[e] + off - n.inputs[dest]
+            self.entered.add(dest)
+            self.enters.add(e)
+            if k:
+                moves[e].append((dest, k))
+            else:
+                group[find(e)] = find(dest)
+        self.group = {e: find(e) for e in n.inputs}
+        members = {}
+        for e in n.inputs:
+            members.setdefault(self.group[e], []).append(e)
+        self.members = members
+
+        def edges(g, which):                      # a group's, to groups
+            return [(self.group[d], k) for e in members[g]
+                    for d, k in which[e] + moves[e]]
+        gorder, state = [], {}                    # 1 open, 2 done
         self.acyclic = True
-        for root in n.inputs:
+        for root in members:
             if root in state:
                 continue
-            stack = [(root, iter(sites[root]))]
+            stack = [(root, iter(edges(root, sites)))]
             state[root] = 1
             while stack:
-                e, it = stack[-1]
+                g, it = stack[-1]
                 for callee, _ in it:
                     if state.get(callee) == 1:
                         self.acyclic = False
                     elif callee not in state:
                         state[callee] = 1
-                        stack.append((callee, iter(sites[callee])))
+                        stack.append((callee, iter(edges(callee, sites))))
                         break
                 else:
-                    state[e] = 2
-                    order.append(e)
+                    state[g] = 2
+                    gorder.append(g)
                     stack.pop()
+        order = [e for g in gorder for e in members[g]]
 
         # pass 6: inlining, callees first.  ops: operations after
         # expansion; height: frame slots after expansion; cdl: reads
@@ -328,11 +363,18 @@ class Aot(Translator):
             cdl[e] |= op == self.CDLOAD
             rets[e] += op == RETURNSUB
         self.rets = rets
+        # an inlined body's returns meet at one label unless there is
+        # one, and it is the body's last instruction
+        self.joined = {e: rets[e] > 1 or
+                       code[self.blocks_of[e][-1][1][-1]] != RETURNSUB
+                       for e in self.blocks_of if e is not None}
         self.inlined = set()
         if self.acyclic:
             for e in order:
                 if e is None or n.net.get(e) is None:
                     continue
+                if e in self.entered or e in self.enters:
+                    continue                      # it is not only called
                 if all(d in self.inlined for d, _ in sites[e]):
                     size = ops[e] + sum(ops[d] for d, _ in sites[e])
                     if size <= INLINE:
@@ -360,7 +402,7 @@ class Aot(Translator):
             last = bpcs[-1]
             if code[last] in (JUMP, JUMPI):
                 d = self.branch_dest(last)
-                if d < last:
+                if d < last and code[d] != CALLDEST:
                     ends[d] = max(ends.get(d, d), last)
         bad = set()
         for ld, bpcs in blocks:
@@ -460,11 +502,42 @@ class Aot(Translator):
         at = {}                                   # callee -> its sites
         for pc, d in n.callsite.items():
             at.setdefault(d, []).append(pc)
+        # A block that ends in a call must enter the block after it
+        # only if the callee cannot halt: by STOP, RETURN or REVERT, by
+        # running off the end, or by going on to a subroutine that
+        # does not return or can halt.  (Out of gas takes everything,
+        # whatever was charged.)
+        halts = {e: False for e in n.inputs}
+        for ld, bpcs in blocks:
+            op = code[bpcs[-1]]
+            if op in (STOP, RETURN, REVERT) or (
+                    after[ld] is None and
+                    op not in (JUMP, RETURNSUB)):
+                halts[n.entry[ld]] = True
+        for (src, dest), _ in n.enter.items():
+            if src is not None and n.net.get(dest) is None:
+                halts[n.entry[src]] = True
+        goes = {e: [d for d, _ in sites[e] + moves[e]] for e in n.inputs}
+        for (src, dest), _ in n.enter.items():
+            if src is not None:
+                goes[n.entry[src]].append(dest)
+        changed = True
+        while changed:
+            changed = False
+            for e in n.inputs:
+                if not halts[e] and any(halts[d] for d in goes[e]):
+                    halts[e] = changed = True
+        ends_in = {ld: bpcs[-1] for ld, bpcs in blocks}
+
+        def must(p, ld):                          # p entered: ld is too
+            last = ends_in[p]
+            return succ[p] == {ld} and not (
+                code[last] == CALLSUB and halts[n.callsite[last]])
         for e in order:
             into = {ld: (preds[ld] if ld and code[ld] != CALLDEST and
-                         preds[ld] and all(succ[p] == {ld}
+                         preds[ld] and all(must(p, ld)
                                            for p in preds[ld]) else [])
-                    for ld, _ in self.blocks_of[e]}
+                    for ld, _ in self.blocks_of.get(e, ())}
             post, seen = [], set()
             for root in into:
                 if root in seen:
@@ -497,26 +570,29 @@ class Aot(Translator):
         # frame base are static.
         chain = {}                                # calls deep, inlined too
         if self.acyclic:
-            for e in order:
-                chain[e] = max((chain[c] + 1 for c, _ in sites[e]),
+            for g in gorder:
+                chain[g] = max((chain[c] + 1 for c, _ in edges(g, sites)),
                                default=0)
         sites = {e: [(d, k) for d, k in sites[e] if d not in self.inlined]
                  for e in n.inputs}
         self.sites = sites
+        self.moves = moves
         self.order = order
-        self.leaf = {e for e in n.inputs if not sites[e] and not cdl[e]}
+        self.gorder = gorder
+        # a group keeps ra where the call put it if nothing in it calls
+        self.leaf = {e for g in members for e in members[g]
+                     if not any(sites[m] or cdl[m] or
+                                [d for d, _ in moves[m]
+                                 if n.net.get(d) is not None]
+                                for m in members[g])}
         self.checks = True
         if self.acyclic:
-            depth = {}                            # longest chain below
-            for e in order:
-                depth[e] = max((depth[c] + 1 for c, _ in sites[e]),
-                               default=0)
-            top = {e: 0 for e in n.inputs}        # highest base at entry
-            for e in reversed(order):
-                for c, k in sites[e]:
-                    top[c] = max(top[c], top[e] + k)
-            self.checks = chain[None] > 1024 or any(
-                top[e] + height[e] > 1024 for e in n.inputs)
+            top = {g: 0 for g in members}         # highest base at entry
+            for g in reversed(gorder):
+                for c, k in edges(g, sites):
+                    top[c] = max(top[c], top[g] + k)
+            self.checks = chain[self.group[None]] > 1024 or any(
+                top[self.group[e]] + height[e] > 1024 for e in n.inputs)
         self.base_of = {e: 0 for e in n.inputs}
         self.assign_bases()
         self.lo = 0                               # this subroutine's base
@@ -566,13 +642,14 @@ class Aot(Translator):
         """A subroutine that calls nothing keeps ra -- unless its code
         turns out to call a runtime routine, which is known only once
         it is emitted.  Then it is emitted again, saving ra."""
-        self.ra_users, self.cur = set(), None
+        self.ra_users, self.cur, self.careful = set(), None, False
         asm = self.emit()
         wrong = self.leaf & self.ra_users
         if wrong:
             again = type(self)(self.code)
-            again.leaf -= wrong
-            again.ra_users, again.cur = set(), None
+            again.leaf -= {e for w in wrong
+                           for e in again.members[again.group[w]]}
+            again.ra_users, again.cur, again.careful = set(), None, False
             asm = again.emit()
             assert not again.leaf & again.ra_users
         return asm
@@ -582,29 +659,47 @@ class Aot(Translator):
         self.e(".text", ".globl evm_entry")
         self.label("evm_entry")
         self.prelude()
+        if (None, 0) in n.enter:                 # the code begins in a
+            self.e("j J0")                       # subroutine: not by a call
         pools = {}
         for e, w in self.wants.items():
             best = heapq.nlargest(len(self.pool_regs), w, key=w.get)
             pools[e] = list(zip(best, self.pool_regs))
-        for ld, pcs in self.blocks:
-            e = n.entry[ld]
-            if e in self.inlined:                # emitted at its sites
-                continue
-            self.lo = self.base_of[e]
-            self.cur = e
-            self.frame_height = self.height[e]
-            if code[ld] == CALLDEST:
-                self.label(f"F{ld}")
-                self.prologue(ld)
-                self.vs = self.canon(n.inputs[ld])
-                self.reset_facts()
-                self.pool = dict(pools.get(ld, ()))
-                self.emit_pool()
-            elif ld == 0:
-                self.vs = []
-                self.pool = dict(pools.get(None, ()))
-                self.emit_pool()
-            self.block(ld, pcs)
+        # Where the two limits are not decided here, a subroutine is
+        # emitted twice, as in jit.py: once with one test of the stack
+        # where it is entered, against its deepest path, and once,
+        # for an entry that fails that test, with a test in every
+        # block.  The path taken may need less than the deepest.
+        for careful in (False, True) if self.checks else (False,):
+            self.careful = careful
+            for ld, pcs in self.blocks:
+                e = n.entry[ld]
+                if e in self.inlined:            # emitted at its sites
+                    continue
+                if careful and e is None:
+                    continue
+                self.lo = self.base_of[e]
+                self.cur = e
+                self.frame_height = self.height[e]
+                if code[ld] == CALLDEST:
+                    if careful:
+                        self.label(f"C{ld}")
+                    else:
+                        self.label(f"F{ld}")
+                        self.prologue(ld)
+                        self.label(f"J{ld}")     # where a jump enters
+                        if self.checks:
+                            self.roomy(ld)       # to C{ld} if it may not fit
+                    self.vs = self.canon(n.inputs[ld])
+                    self.reset_facts()
+                    self.pool = dict(pools.get(ld, ()))
+                    self.emit_pool()
+                elif ld == 0:
+                    self.vs = []
+                    self.pool = dict(pools.get(None, ()))
+                    self.emit_pool()
+                self.block(ld, pcs)
+        self.careful = False
         self.routines()
         self.asm.extend(self.stubs)
         self.traps()
@@ -614,7 +709,7 @@ class Aot(Translator):
         """Load the subroutine's pooled constants (64 bits only)."""
 
     def lab(self, dest):
-        return f"L{dest}{self.suffix}"
+        return f"L{dest}{self.suffix or ('c' if self.careful else '')}"
 
     def block(self, ld, pcs):
         """One basic block, in the current frame; at an inlined site,
@@ -628,7 +723,7 @@ class Aot(Translator):
             # after a JUMPI or a CALLSUB: the state carries over
             assert len(self.vs) == self.koff + self.base(ld) + \
                 n.offset[ld], ld
-        if self.checks:
+        if self.checks and (self.careful or self.cur is None):
             self.fits(self.koff + self.need[ld])
         if self.charge[ld]:
             self.charge_gas(self.charge[ld])
@@ -638,8 +733,10 @@ class Aot(Translator):
             self.instr(pc, code[pc])
         assert self.cond is None, "branch left pending in a block"
         last = code[pcs[-1]]
-        if last not in (JUMP, JUMPI, CALLSUB, RETURNSUB, RETURN,
-                        REVERT, STOP):
+        if last != JUMP and (pcs[-1], self.after[ld]) in n.enter:
+            self.enter(pcs[-1], self.after[ld])  # a fall into a subroutine
+        elif last not in (JUMP, JUMPI, CALLSUB, RETURNSUB, RETURN,
+                          REVERT, STOP):
             if self.after[ld] is None:           # ran off the end: STOP
                 self.test_gas()
                 self.e("call __rt_stop")
@@ -652,6 +749,54 @@ class Aot(Translator):
             self.enter_loop(self.after[ld])
             self.reconcile()
         self.leave_loops(pcs[-1])
+
+    def enter(self, src, dest, test=True):
+        """Enter the subroutine at dest from the instruction at src with
+        no return address (jit.py, enter).  If it returns and items of
+        this frame stay beneath its arguments, they are this
+        subroutine's results too, to be put in place after it: so it
+        is called, uncounted, and this subroutine returns.  Otherwise
+        it is a jump to J{dest}, past what a call does; around a cycle
+        of such jumps one is backward, and tests the gas."""
+        n = self.n
+        i, net = n.inputs[dest], n.net.get(dest)
+        k = len(self.vs) - i
+        assert k >= 0 and not self.suffix
+        if net is not None and k:
+            if self.checks:
+                self.e("addi s1, s1, -1")
+            self.call_out(dest, i, net, k)
+            if self.checks:
+                self.e("addi s1, s1, 1")
+            self.reconcile(self.return_layout())
+            self.epilogue(self.cur)
+            return
+        self.jump_in(dest, k, i)
+        if test and dest < src:
+            self.test_gas()
+        self.e(f"j J{dest}")
+
+    def branch_to(self, pc, dest):
+        """The label a branch at pc to dest goes to, the stack being in
+        its canonical layout: for an entry into another subroutine,
+        J{dest} if that layout is its arguments', or else a stub that
+        does the rest."""
+        if (pc, dest) not in self.n.enter:
+            return self.lab(dest)
+        kept = {name: copy.copy(getattr(self, name)) for name in
+                ("vs", "nonzero", "limbs", "clean", "pins", "pinned",
+                 "pin_stack", "hold") if hasattr(self, name)}
+        asm, self.asm = self.asm, []
+        self.enter(pc, dest, test=False)         # the branch tested
+        lines, self.asm = self.asm, asm
+        for name, value in kept.items():
+            setattr(self, name, value)
+        if lines == [f"\tj J{dest}"]:
+            return f"J{dest}"
+        label = self.L("en")
+        self.stubs.append(f"{label}:")
+        self.stubs.extend(lines)
+        return label
 
     def inline(self, dest):
         """The callee's blocks, here, on this virtual stack.  A body with
@@ -669,9 +814,11 @@ class Aot(Translator):
         self.body_end = self.blocks_of[dest][-1][1][-1]
         for ld, pcs in self.blocks_of[dest]:
             self.block(ld, pcs)
-        if self.rets[dest] > 1:
+        if self.joined[dest]:
             self.label(f"Lret{self.suffix}")
             self.reset_facts()
+            self.vs = self.canon(self.koff + self.n.inputs[dest]
+                                 + self.n.net[dest])
         self.nest -= 1
         self.koff, self.suffix, self.body_end = saved
 
@@ -752,6 +899,9 @@ class Aot(Translator):
             pass
         elif op == JUMP:
             dest = self.branch_dest(pc)
+            if (pc, dest) in self.n.enter:
+                self.enter(pc, dest)
+                return
             self.reconcile()
             self.exit_loops(dest)
             if dest < pc:
@@ -763,7 +913,7 @@ class Aot(Translator):
             self.call(pc)
         elif op == RETURNSUB:
             if self.suffix:                      # inlined: results in place
-                if self.rets[self.n.entry[pc]] > 1:
+                if self.joined[self.n.entry[pc]]:
                     self.reconcile(self.return_layout())
                     if pc != self.body_end:
                         self.e(f"j Lret{self.suffix}")
@@ -889,17 +1039,20 @@ class Translate64(Aot):
             return
         callers = {e: [] for e in n.inputs}
         for c in n.inputs:
-            for e, k in sites[c]:
+            for e, k in sites[c] + self.moves[c]:
                 callers[e].append((c, k))
-        for e in reversed(self.order):
-            if e is None or e in self.inlined:
+        for g in reversed(self.gorder):           # a group has one base
+            group = self.members[g]
+            if None in group or any(e in self.inlined for e in group):
                 continue
-            bases = {self.base_of[c] + k for c, k in callers[e]}
+            bases = {self.base_of[c] + k for e in group
+                     for c, k in callers[e]}
             if len(bases) == 1:
                 b = bases.pop()
-                if b + self.height[e] <= len(REGS64):
-                    self.base_of[e] = b
-                    self.direct.add(e)
+                if b + max(self.height[e] for e in group) <= len(REGS64):
+                    for e in group:
+                        self.base_of[e] = b
+                        self.direct.add(e)
 
     def emit_pool(self):
         for v, r in self.pool.items():
@@ -922,6 +1075,11 @@ class Translate64(Aot):
         start of the frame.  A block entered is a block completed, so
         this halts exactly where the interpreter does."""
         self.e(f"li t6, {1024 - need}", "bgtu s0, t6, __trap_ovf")
+
+    def roomy(self, pc):
+        """To the careful copy if the subroutine's deepest path, with
+        what it inlines, may not fit."""
+        self.e(f"li t6, {1024 - self.height[pc]}", f"bgtu s0, t6, C{pc}")
 
     def epilogue(self, pc):
         if pc not in self.leaf:
@@ -1022,6 +1180,21 @@ class Translate64(Aot):
         else:
             raise NotImplementedError(f"opcode {op:#x} at 64-bit width")
 
+    def jump_in(self, dest, k, i):
+        """The arguments of the subroutine at dest, the top i items,
+        where it wants them; k items lie beneath."""
+        vs = self.vs
+        if dest in self.direct:                  # its base is here + k
+            assert self.base_of[dest] == self.lo + k, "base mismatch"
+            self.emit_moves(self.plan(
+                [(self.R(s), l) for s, l in enumerate(vs) if s >= k]))
+        else:                                    # its base is register 0
+            assert self.lo == 0 or self.n.net.get(dest) is None
+            self.emit_moves(self.plan(
+                [(REGS64[j], vs[k + j]) for j in range(i)]))
+            if k and self.checks:
+                self.e(f"addi s0, s0, {k}")
+
     # pass 3: compare-and-branch
 
     def jumpi(self, pc):
@@ -1050,7 +1223,7 @@ class Translate64(Aot):
         self.vs = self.canon(len(self.vs))
         if dest < pc:
             self.test_gas()
-        self.e(f"{br} {x}, {y}, {self.lab(dest)}")
+        self.e(f"{br} {x}, {y}, {self.branch_to(pc, dest)}")
         # falling through `beq x, zero` proves x nonzero
         self.nonzero = {x} if br == "beq" and y == "zero" and \
             x in REGS64 else set()
@@ -1744,6 +1917,13 @@ class Translate256(Aot):
             self.move(tmp, d)
             moves = [(dd, tmp if l == d else l) for dd, l in moves]
 
+    def jump_in(self, dest, k, i):
+        """The frame of the subroutine at dest begins k slots up."""
+        self.reconcile()
+        self.exit_loops(dest)
+        if k:
+            self.e(f"addi s0, s0, {32 * k}")
+
     def reconcile(self, target=None, reserved=()):
         """Every slot into its home, or into the given layout."""
         vs = self.vs
@@ -1776,6 +1956,10 @@ class Translate256(Aot):
     def fits(self, need):
         self.e(f"li t6, {32 * need}", "add t6, s0, t6",
                "bgtu t6, s2, __trap_ovf")
+
+    def roomy(self, pc):
+        self.e(f"li t6, {32 * self.height[pc]}", "add t6, s0, t6",
+               f"bgtu t6, s2, C{pc}")
 
     def epilogue(self, pc):
         if pc not in self.leaf:
@@ -2275,7 +2459,7 @@ class Translate256(Aot):
             if c:
                 if dest < pc:
                     self.test_gas()
-                self.e(f"j {self.lab(dest)}")
+                self.e(f"j {self.branch_to(pc, dest)}")
             return
         else:
             kind, a, b, inv = "nz", c, None, False
@@ -2291,14 +2475,14 @@ class Translate256(Aot):
         self.reconcile(reserved=reserved)
         if dest < pc:
             self.test_gas()
-        taken = self.lab(dest)
+        taken = self.branch_to(pc, dest)
         left = self.exiting(dest)
         if left:                                 # leaving loops: a stub
-            taken = self.L("lx")                 # stores, then on
+            onward, taken = taken, self.L("lx")  # stores, then on
             self.stubs.append(f"{taken}:")
             asm, self.asm = self.asm, []
             self.store_pins(left)
-            self.e(f"j {self.lab(dest)}")
+            self.e(f"j {onward}")
             self.stubs.extend(self.asm)
             self.asm = asm
         if kind == "nz":
@@ -2512,8 +2696,7 @@ class Translate256(Aot):
 if __name__ == "__main__":
     import sys
     sys.path.insert(0, "../yul-compiler")
-    from evm64 import compile_yul64
-    from compile import compile_yul
+    from evm64 import compile_yul, compile_yul64
     import harness
     name = sys.argv[1] if len(sys.argv) > 1 else "mul chain"
     width = int(sys.argv[2]) if len(sys.argv) > 2 else 64
