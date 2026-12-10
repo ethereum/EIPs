@@ -6,7 +6,7 @@ discussions-to: https://ethereum-magicians.org/t/TODO-set-after-the-forum-thread
 status: Draft
 type: Standards Track
 category: Core
-created: 2026-12-09
+created: 2026-12-10
 requires: 6780, 7778, 8037, 8246
 ---
 
@@ -20,7 +20,7 @@ EIP-8037 meters state growth in a separate state gas dimension. Its rationale st
 
 EIP-8037 refills state gas when a call frame reverts, when a `CALL*` or `CREATE` fails, and when a storage slot is set and reset in one transaction. It gives no refill when a contract is created and destroyed in one transaction. Such a contract leaves no code and no storage, and at zero balance it leaves no account leaf. Its state gas still counts toward `block_state_gas_used`.
 
-The cost is large. Under EIP-8037, a transaction whose `CREATE2` runs initcode that executes `SELFDESTRUCT` costs 215,636 gas. Of this, 183,600 is state gas for an account that does not remain, which is 85% of the price. With this EIP the same transaction costs 32,036 gas. These values were measured with the existing execution-specs test `test_create_selfdestruct_no_refund_account_and_storage`.
+The cost is large. Under EIP-8037, a transaction whose `CREATE2` runs initcode that executes `SELFDESTRUCT` costs 215,636 gas. Of this, 183,600 is state gas for an account that does not remain, which is 85% of the price. Under the rules of the Osaka fork the same transaction costs 58,036 gas. The price is 3.7 times as high under EIP-8037. With this EIP the same transaction costs 32,036 gas. That is below the Osaka value. [EIP-2780](./eip-2780.md) lowers the intrinsic cost of this transaction from 21,000 to 15,000. EIP-8037 and [EIP-8038](./eip-8038.md) replace the `GAS_CREATE` of 32,000 with 12,000 of execution gas plus the state gas. The values 215,636 and 32,036 were measured with the existing execution-specs test `test_create_selfdestruct_no_refund_account_and_storage`. The Osaka value was measured with the same transaction on the Osaka fork of the reference specification.
 
 The pattern is in use. A count by the author over the mainnet blocks of 2 December 2026 found 2,581 transactions that created a contract and destroyed it in the same transaction. When such a contract has no account leaf before the transaction, each cycle pays 183,600 state gas for a leaf that does not remain.
 
