@@ -26,6 +26,15 @@ pump demands around a recursive cycle (see native-cost/ for the measured
 costs).
 
 Opcodes: CALLDEST=0xBB, CALLSUB=0xBC, RETURNSUB=0xBF.
+
+This file is the algorithm in readable form, over the opcode table of
+opcodes.py (Prague's instructions and this EIP's three) and without the
+header.  The definitive implementation is validation.py in the Bogota
+fork of the Ethereum execution specs (ethereum/execution-specs, PR
+3766): the same algorithm over that fork's full instruction set,
+EIP-8024's immediates included, behind the header, with the test suites
+of EIP-7979 and EIP-8337 filled against it.  This file is kept in step
+with it; where the two differ, the execution specs are right.
 """
 from collections import defaultdict, deque
 
@@ -49,8 +58,9 @@ def validate(code, stack_limit=STACK_LIMIT):
 
     # JUMPDEST analysis: the sequential scan from position 0 that every
     # client runs today.  Its instructions are the only bytes that may
-    # be executed or jumped to; PUSH immediate data never qualifies,
-    # whatever its values (Constraints 2 and 3).
+    # be executed or jumped to; immediate data never qualifies, whatever
+    # its values (Constraints 2 and 3).  This table's only immediates
+    # are PUSH's; a fork with EIP-8024 skips its valid immediates too.
     instructions = set()
     i = 0
     while i < len(code):

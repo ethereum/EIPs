@@ -1,29 +1,31 @@
 {
     "$schema": "./storage-layout.schema.json",
 
-    "$comment": "Storage layout for a standard ERC-20 token, taken from solc --storage-layout output and annotated with ERC-7730 display hints. Every entry is compiler-derived sequential storage, so 'source' and 'baseSlotDerivation' are omitted throughout.",
+    "$comment": "Illustrative storage layout for an ERC-20 token, inspired by solc --storage-layout output, with ERC-7730 display hints. Every entry is compiler-derived sequential storage, so 'source' and 'baseSlotDerivation' are omitted throughout. A placeholder code hash is used in 'context'; replace it with the hash of the deployed code. Because the file matches by code hash alone, it names no specific token.",
 
     "compiler": {
         "language": "Solidity",
         "version": "0.8.24"
     },
 
+    "context": {
+        "codeHashes": ["0x0000000000000000000000000000000000000000000000000000000000000001"]
+    },
+
     "storage": [
         {
             "label": "_totalSupply",
-            "offset": 0,
             "slot": "0",
             "type": "t_uint256",
             "display": {
                 "label": "Total Supply",
                 "description": "The total number of tokens in circulation.",
                 "format": "tokenAmount",
-                "params": { "tokenPath": "@.to" }
+                "params": { "tokenPath": "@.this" }
             }
         },
         {
             "label": "_balances",
-            "offset": 0,
             "slot": "1",
             "type": "t_mapping(t_address,t_uint256)",
             "display": {
@@ -33,7 +35,7 @@
                     { "format": "addressName" }
                 ],
                 "format": "tokenAmount",
-                "params": { "tokenPath": "@.to" },
+                "params": { "tokenPath": "@.this" },
                 "template": [
                     {
                         "condition": { ">": [{ "var": "newValue" }, { "var": "oldValue" }] },
@@ -51,7 +53,6 @@
         },
         {
             "label": "_allowances",
-            "offset": 0,
             "slot": "2",
             "type": "t_mapping(t_address,t_mapping(t_address,t_uint256))",
             "display": {
@@ -62,13 +63,24 @@
                     { "format": "addressName" }
                 ],
                 "format": "tokenAmount",
-                "params": { "tokenPath": "@.to" },
-                "template": "Allowance of {key[1]} granted by {key[0]} changed from {oldValue} to {newValue}"
+                "params": { "tokenPath": "@.this" },
+                "template": [
+                    {
+                        "condition": { "==": [{ "var": "newValue" }, "115792089237316195423570985008687907853269984665640564039457584007913129639935"] },
+                        "value": "{key[0]} gives {key[1]} an unlimited allowance"
+                    },
+                    {
+                        "condition": { "==": [{ "var": "newValue" }, 0] },
+                        "value": "{key[0]} revokes the allowance of {key[1]}"
+                    },
+                    {
+                        "value": "Allowance of {key[1]} granted by {key[0]} changed from {oldValue} to {newValue}"
+                    }
+                ]
             }
         },
         {
             "label": "_name",
-            "offset": 0,
             "slot": "3",
             "type": "t_string_storage",
             "display": {
@@ -78,7 +90,6 @@
         },
         {
             "label": "_symbol",
-            "offset": 0,
             "slot": "4",
             "type": "t_string_storage",
             "display": {
@@ -91,16 +102,19 @@
     "types": {
         "t_uint256": {
             "encoding": "inplace",
+            "decodeAs": "uint",
             "label": "uint256",
             "numberOfBytes": "32"
         },
         "t_address": {
             "encoding": "inplace",
+            "decodeAs": "address",
             "label": "address",
             "numberOfBytes": "20"
         },
         "t_string_storage": {
             "encoding": "bytes",
+            "decodeAs": "string",
             "label": "string",
             "numberOfBytes": "32"
         },
