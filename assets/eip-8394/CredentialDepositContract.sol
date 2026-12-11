@@ -1,118 +1,102 @@
 // SPDX-License-Identifier: CC0-1.0
 pragma solidity ^0.8.0;
 
+/// @notice Reference implementation of the EIP-8394 fixed-size post-quantum
+///         validator deposit request contract.
+///         Uses raw calldata dispatch (no Solidity ABI) matching EIP-7002,
+///         EIP-7251, EIP-8282, and EIP-8483.
 contract CredentialDepositContract {
     address internal constant SYSTEM_ADDRESS =
         0xffffFFFfFFffffffffffffffFfFFFfffFFFfFFfE;
 
-    uint256 internal constant MAX_DEPOSIT_REQUESTS_PER_BLOCK = 16;
-    uint256 internal constant TARGET_DEPOSIT_REQUESTS_PER_BLOCK = 2;
+    uint256 internal constant EXCESS_STORAGE_SLOT = 0;
+    uint256 internal constant COUNT_STORAGE_SLOT = 1;
+    uint256 internal constant QUEUE_HEAD_STORAGE_SLOT = 2;
+    uint256 internal constant QUEUE_TAIL_STORAGE_SLOT = 3;
+    uint256 internal constant QUEUE_STORAGE_OFFSET = 4;
+
+    uint256 internal constant MAX_DEPOSIT_REQUESTS_PER_BLOCK = 64;
+    uint256 internal constant TARGET_DEPOSIT_REQUESTS_PER_BLOCK = 8;
     uint256 internal constant MIN_REQUEST_FEE = 1;
     uint256 internal constant REQUEST_FEE_UPDATE_FRACTION = 17;
-    uint256 internal constant INHIBITOR = type(uint256).max;
+    uint256 internal constant INHIBITOR =
+        0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff;
 
-    uint256 internal constant MIN_DEPOSIT_AMOUNT = 1_000_000_000;
-    uint256 internal constant MAX_PUBKEY_LENGTH = 8192;
-    uint256 internal constant MAX_CREDENTIAL_METADATA_LENGTH = 8192;
+    uint256 internal constant MIN_DEPOSIT_AMOUNT = 1_000_000_000; // 1 ETH in gwei
 
-    // Storage layout matches EIP-7002 / EIP-7251 / EIP-8282 for slots 0..3:
-    // slot 0: storedExcess
-    // slot 1: count
-    // slot 2: queueHead
-    // slot 3: queueTail
-    // slot 4: queue mapping base slot
-    uint256 private storedExcess;
-    uint256 private count;
-    uint256 private queueHead;
-    uint256 private queueTail;
-    mapping(uint256 => bytes) private queue;
+    // Calldata layout for a deposit (2006 bytes):
+    //   [0:36]     pubkey (36-byte leanXMSS public key: root[0:18] || param[18:36])
+    //   [36:72]    credential_metadata (36 bytes, e.g., VRF data)
+    //   [72:104]   withdrawal_credentials (32 bytes)
+    //   [104:112]  amount (big-endian uint64, in gwei)
+    //   [112:2006] signature (1894-byte leanXMSS proof of possession at leaf 0)
+    uint256 internal constant RECORD_SIZE = 112;
+    uint256 internal constant SLOTS_PER_RECORD = 4;
+    uint256 internal constant SIGNATURE_SIZE = 1894;
+    uint256 internal constant DEPOSIT_CALLDATA_SIZE =
+        RECORD_SIZE + SIGNATURE_SIZE; // 2006
 
-    event CredentialDepositEvent(
-        bytes pubkey,
-        bytes32 withdrawal_credentials,
-        uint64 amount,
-        bytes credential_metadata
-    );
+    bytes32 internal constant POP_DOMAIN =
+        keccak256("leanXMSS deposit proof of possession v1");
 
-    error DepositsInhibited();
-    error InvalidAmount();
-    error InvalidLength();
-    error InvalidCall();
+    // leanXMSS:n18:h32:w4v72T147 parameters (matching EIP-8483)
+    uint256 internal constant XMSS_N = 18;
+    uint256 internal constant XMSS_H = 32;
+    uint256 internal constant XMSS_V = 72;
+    uint256 internal constant XMSS_T = 147;
+    uint256 internal constant XMSS_DOMAIN_PREFIX =
+        0x001a6c65616e584d53533a6e31383a6833323a773476373254313437; // \x00\x1aleanXMSS:n18:h32:w4v72T147 (28 bytes)
 
     constructor() {
-        storedExcess = INHIBITOR;
+        assembly {
+            sstore(EXCESS_STORAGE_SLOT, INHIBITOR)
+        }
     }
 
-    function deposit(
-        bytes calldata pubkey,
-        bytes32 withdrawal_credentials,
-        uint64 amount,
-        bytes calldata credential_metadata
-    ) external payable {
+    fallback() external payable {
         if (msg.sender == SYSTEM_ADDRESS) {
-            revert InvalidCall();
-        }
-
-        if (storedExcess == INHIBITOR) {
-            revert DepositsInhibited();
-        }
-
-        if (
-            pubkey.length > MAX_PUBKEY_LENGTH
-                || credential_metadata.length
-                    > MAX_CREDENTIAL_METADATA_LENGTH
-        ) {
-            revert InvalidLength();
-        }
-
-        if (amount < MIN_DEPOSIT_AMOUNT) {
-            revert InvalidAmount();
-        }
-
-        uint256 fee = _getFee();
-        uint256 principal = uint256(amount) * 1 gwei;
-        if (msg.value < fee || msg.value - fee < principal) {
-            revert InvalidAmount();
-        }
-
-        uint32 metadataOffset = uint32(48 + pubkey.length);
-        bytes memory record = abi.encodePacked(
-            _toLittleEndian32(48),
-            withdrawal_credentials,
-            _toLittleEndian64(amount),
-            _toLittleEndian32(metadataOffset),
-            pubkey,
-            credential_metadata
-        );
-
-        uint256 tail = queueTail;
-        queue[tail] = record;
-        queueTail = tail + 1;
-        count += 1;
-
-        emit CredentialDepositEvent(
-            pubkey, withdrawal_credentials, amount, credential_metadata
-        );
-    }
-
-    fallback(bytes calldata input) external returns (bytes memory) {
-        if (msg.sender == SYSTEM_ADDRESS) {
-            return _systemCall(input.length != 0);
-        }
-
-        if (input.length == 0) {
-            if (storedExcess == INHIBITOR) {
-                revert DepositsInhibited();
+            if (msg.value != 0) {
+                revert();
             }
-            return abi.encode(_getFee());
+            bytes memory out = _systemCall(msg.data.length != 0);
+            assembly {
+                return(add(out, 32), mload(out))
+            }
         }
 
-        revert InvalidCall();
+        uint256 excess;
+        assembly {
+            excess := sload(EXCESS_STORAGE_SLOT)
+        }
+        if (excess == INHIBITOR) {
+            revert();
+        }
+
+        if (msg.data.length == 0) {
+            if (msg.value != 0) {
+                revert();
+            }
+            uint256 fee = _getFee(excess);
+            assembly {
+                mstore(0, fee)
+                return(0, 32)
+            }
+        }
+
+        if (msg.data.length == DEPOSIT_CALLDATA_SIZE) {
+            _addDeposit(excess);
+            return;
+        }
+
+        revert();
     }
 
-    function _getFee() internal view returns (uint256) {
-        uint256 effectiveExcess = storedExcess;
-        uint256 currentCount = count;
+    function _getFee(uint256 excess) internal view returns (uint256) {
+        uint256 currentCount;
+        assembly {
+            currentCount := sload(COUNT_STORAGE_SLOT)
+        }
+        uint256 effectiveExcess = excess;
         if (currentCount > TARGET_DEPOSIT_REQUESTS_PER_BLOCK) {
             effectiveExcess += currentCount - TARGET_DEPOSIT_REQUESTS_PER_BLOCK;
         }
@@ -121,80 +105,268 @@ contract CredentialDepositContract {
         );
     }
 
-    function _systemCall(bool inhibit) internal returns (bytes memory) {
-        uint256 head = queueHead;
-        uint256 tail = queueTail;
+    function _addDeposit(uint256 excess) internal {
+        uint64 amount;
+        assembly {
+            amount := shr(192, calldataload(104))
+        }
+        if (amount < MIN_DEPOSIT_AMOUNT) {
+            revert();
+        }
+
+        uint256 fee = _getFee(excess);
+        uint256 principal = uint256(amount) * 1 gwei;
+        if (msg.value < fee || msg.value - fee < principal) {
+            revert();
+        }
+
+        if (!_verifyProofOfPossession()) {
+            revert();
+        }
+
+        assembly {
+            let currentCount := sload(COUNT_STORAGE_SLOT)
+            sstore(COUNT_STORAGE_SLOT, add(currentCount, 1))
+
+            let tail := sload(QUEUE_TAIL_STORAGE_SLOT)
+            let slot := add(QUEUE_STORAGE_OFFSET, mul(tail, SLOTS_PER_RECORD))
+
+            // Store the 112-byte record across 4 storage slots (big-endian amount)
+            sstore(slot, calldataload(0))
+            sstore(add(slot, 1), calldataload(32))
+            sstore(add(slot, 2), calldataload(64))
+            // Keep bytes [96:112] left-aligned and zero the trailing 16 bytes
+            sstore(add(slot, 3), shl(128, shr(128, calldataload(96))))
+
+            // Emit the exact 112-byte record as an anonymous log (LOG0)
+            calldatacopy(0, 0, RECORD_SIZE)
+            log0(0, RECORD_SIZE)
+
+            sstore(QUEUE_TAIL_STORAGE_SLOT, add(tail, 1))
+        }
+    }
+
+    /// @dev Verifies a leanXMSS:n18:h32:w4v72T147 proof of possession at leaf 0
+    ///      over message = keccak256(POP_DOMAIN || chain_id_be32 || calldata[0:104]) || 0x00000000.
+    function _verifyProofOfPossession() internal view returns (bool) {
+        // Signature sits at calldata[112:2006]:
+        //   [112:116]   leaf_index (uint32 little-endian, must be 0)
+        //   [116:134]   rho (18 bytes)
+        //   [134:1430]  72 chain values * 18 bytes = 1296 bytes
+        //   [1430:2006] 32 Merkle siblings * 18 bytes = 576 bytes
+        uint32 leafIndexLe;
+        assembly {
+            leafIndexLe := shr(224, calldataload(112))
+        }
+        if (leafIndexLe != 0) {
+            return false;
+        }
+
+        // Compute 32-byte message hash (padded with 4 zero bytes to 36 bytes in encoding)
+        bytes32 popDomain = POP_DOMAIN;
+        bytes32 msgHash;
+        assembly {
+            let ptr := mload(0x40)
+            mstore(ptr, popDomain)
+            mstore(add(ptr, 32), chainid())
+            calldatacopy(add(ptr, 64), 0, 104) // pubkey (36) || credential_metadata (36) || withdrawal_credentials (32)
+            msgHash := keccak256(ptr, 168)
+        }
+
+        // Extract pubkey = root (18 bytes at [0:18]) || param (18 bytes at [18:36])
+        // Left-aligned in 32-byte words with low 14 bytes zeroed.
+        bytes32 root;
+        bytes32 param;
+        bytes32 rho;
+        assembly {
+            let mask18 := shl(112, sub(shl(144, 1), 1))
+            root := and(calldataload(0), mask18)
+            param := and(calldataload(18), mask18)
+            rho := and(calldataload(116), mask18)
+        }
+
+        // Encode message to 72 base-4 digits:
+        // keccak256(rho[18] || param[18] || root[18] || 0x00 || 0x1a || "leanXMSS:n18:h32:w4v72T147" || msgHash[32] || 0x00000000 || leaf_index_be[4])
+        // Total length: 18 + 18 + 18 + 28 + 32 + 4 + 4 = 122 bytes (0x7a).
+        bytes32 digest;
+        assembly {
+            let ptr := mload(0x40)
+            mstore(ptr, rho)
+            mstore(add(ptr, 18), param)
+            mstore(add(ptr, 36), root)
+            // Store 28-byte prefix left-aligned at ptr + 54
+            mstore(add(ptr, 54), shl(32, XMSS_DOMAIN_PREFIX))
+            mstore(add(ptr, 82), msgHash)
+            // 4 zero bytes of message padding + 4 zero bytes of leaf_index_be (0)
+            mstore(add(ptr, 114), 0)
+            digest := keccak256(ptr, 122)
+        }
+
+        // Verify target sum of the 72 base-4 digits in the top 18 bytes of digest equals T = 147
+        uint256 digitSum = 0;
+        for (uint256 i = 0; i < XMSS_V; i++) {
+            uint256 b = uint8(digest[i >> 2]);
+            uint256 shift = (3 - (i & 3)) * 2;
+            digitSum += (b >> shift) & 3;
+        }
+        if (digitSum != XMSS_T) {
+            return false;
+        }
+
+        // Evaluate all 72 WOTS+ chains to their tips and compute leaf hash.
+        // Leaf hash input (1336 bytes = 40-byte tweak + 72 * 18 bytes):
+        //   tweak: param[18] || 0x00[9] || 0x01 || leaf_index_be[4] || 0x00[8]
+        bytes32 node;
+        assembly {
+            let leafBuf := mload(0x40)
+            let chainBuf := add(leafBuf, 1344) // scratch buffer of 58 bytes for chain hashing
+            let mask18 := shl(112, sub(shl(144, 1), 1))
+
+            // Initialize leaf tweak (leaf_index = 0, domain = 1 at byte 27)
+            mstore(leafBuf, or(param, 0x0100000000))
+            mstore(add(leafBuf, 32), 0)
+
+            // Initialize chain tweak prefix: param[18] || 0x00[10] || leaf_index_be[4] (= 0)
+            mstore(chainBuf, param)
+            mstore(add(chainBuf, 32), 0)
+
+            for { let i := 0 } lt(i, XMSS_V) { i := add(i, 1) } {
+                let dByte := byte(shr(2, i), digest)
+                let shift := mul(sub(3, and(i, 3)), 2)
+                let digit := and(shr(shift, dByte), 3)
+
+                let val := and(calldataload(add(134, mul(i, XMSS_N))), mask18)
+                for { let step := digit } lt(step, 3) { step := add(step, 1) } {
+                    mstore8(add(chainBuf, 35), i)
+                    mstore8(add(chainBuf, 39), step)
+                    mstore(add(chainBuf, 40), val)
+                    val := and(keccak256(chainBuf, 58), mask18)
+                }
+                mstore(add(add(leafBuf, 40), mul(i, XMSS_N)), val)
+            }
+
+            // Leaf hash over 40 + 72 * 18 = 1336 bytes
+            node := and(keccak256(leafBuf, 1336), mask18)
+
+            // Walk Merkle auth path for h = 32 levels (leaf_index = 0 -> always left child!)
+            // Tree node input (76 bytes):
+            //   param[18] || 0x00[9] || 0x02 || 0x00[4] || level_be[4] || pos_be[4] (= 0) || left[18] || right[18]
+            let treeBuf := leafBuf
+            mstore(treeBuf, or(param, 0x0200000000))
+
+            for { let level := 1 } lt(level, 33) { level := add(level, 1) } {
+                mstore(add(treeBuf, 32), shl(224, level))
+                mstore(add(treeBuf, 40), node)
+                let sibOffset := add(1430, mul(sub(level, 1), XMSS_N))
+                calldatacopy(add(treeBuf, 58), sibOffset, XMSS_N)
+                node := and(keccak256(treeBuf, 76), mask18)
+            }
+        }
+
+        return node == root;
+    }
+
+    function _systemCall(bool inhibit) internal returns (bytes memory output) {
+        uint256 head;
+        uint256 tail;
+        uint256 excess;
+        uint256 currentCount;
+        assembly {
+            head := sload(QUEUE_HEAD_STORAGE_SLOT)
+            tail := sload(QUEUE_TAIL_STORAGE_SLOT)
+            excess := sload(EXCESS_STORAGE_SLOT)
+            currentCount := sload(COUNT_STORAGE_SLOT)
+        }
+
         uint256 available = tail - head;
         uint256 drainCount = available < MAX_DEPOSIT_REQUESTS_PER_BLOCK
             ? available
             : MAX_DEPOSIT_REQUESTS_PER_BLOCK;
 
-        bytes memory output;
+        output = new bytes(drainCount * RECORD_SIZE);
+
         if (drainCount > 0) {
-            bytes[] memory records = new bytes[](drainCount);
-            uint256 totalPayloadLen = 0;
+            assembly {
+                let dst := add(output, 32)
+                for { let i := 0 } lt(i, drainCount) { i := add(i, 1) } {
+                    let slot := add(
+                        QUEUE_STORAGE_OFFSET, mul(add(head, i), SLOTS_PER_RECORD)
+                    )
+                    mstore(dst, sload(slot))
+                    mstore(add(dst, 32), sload(add(slot, 1)))
+                    mstore(add(dst, 64), sload(add(slot, 2)))
 
-            for (uint256 i = 0; i < drainCount; i++) {
-                bytes memory rec = queue[head + i];
-                records[i] = rec;
-                totalPayloadLen += rec.length;
+                    let w3 := sload(add(slot, 3))
+                    // Upper 8 bytes of w3 are withdrawal_credentials[24:32];
+                    // next 8 bytes (bits 128..191) are big-endian uint64 amount.
+                    let amtBe := and(shr(128, w3), 0xffffffffffffffff)
+                    let amtLe := or(
+                        shl(56, and(amtBe, 0xff)),
+                        or(
+                            shl(40, and(amtBe, 0xff00)),
+                            or(
+                                shl(24, and(amtBe, 0xff0000)),
+                                or(
+                                    shl(8, and(amtBe, 0xff000000)),
+                                    or(
+                                        shr(8, and(amtBe, 0xff00000000)),
+                                        or(
+                                            shr(24, and(amtBe, 0xff0000000000)),
+                                            or(
+                                                shr(
+                                                    40,
+                                                    and(
+                                                        amtBe, 0xff000000000000
+                                                    )
+                                                ),
+                                                shr(56, amtBe)
+                                            )
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                    // Reassemble word: upper 8 bytes unchanged, next 8 bytes = amtLe, low 16 bytes zero
+                    let outW3 := or(
+                        and(w3, 0xffffffffffffffff000000000000000000000000000000000000000000000000),
+                        shl(128, amtLe)
+                    )
+                    mstore(add(dst, 96), outW3)
+                    dst := add(dst, RECORD_SIZE)
+                }
             }
 
-            uint256 headerLen = drainCount * 4;
-            output = new bytes(headerLen + totalPayloadLen);
-
-            uint32 currentOffset = uint32(headerLen);
-            for (uint256 i = 0; i < drainCount; i++) {
-                bytes4 offsetLe = _toLittleEndian32(currentOffset);
-                uint256 headerPos = i * 4;
-                assembly {
-                    let dst := add(add(output, 32), headerPos)
-                    mstore8(dst, byte(0, offsetLe))
-                    mstore8(add(dst, 1), byte(1, offsetLe))
-                    mstore8(add(dst, 2), byte(2, offsetLe))
-                    mstore8(add(dst, 3), byte(3, offsetLe))
+            uint256 newHead = head + drainCount;
+            assembly {
+                if eq(newHead, tail) {
+                    sstore(QUEUE_HEAD_STORAGE_SLOT, 0)
+                    sstore(QUEUE_TAIL_STORAGE_SLOT, 0)
                 }
-
-                bytes memory rec = records[i];
-                uint256 recLen = rec.length;
-                uint256 bodyPos = currentOffset;
-                assembly {
-                    let src := add(rec, 32)
-                    let dst := add(add(output, 32), bodyPos)
-                    let fullWords := and(recLen, not(31))
-                    for { let j := 0 } lt(j, fullWords) { j := add(j, 32) } {
-                        mstore(add(dst, j), mload(add(src, j)))
-                    }
-                    for { let j := fullWords } lt(j, recLen) { j := add(j, 1) } {
-                        mstore8(add(dst, j), byte(0, mload(add(src, j))))
-                    }
+                if iszero(eq(newHead, tail)) {
+                    sstore(QUEUE_HEAD_STORAGE_SLOT, newHead)
                 }
-                currentOffset += uint32(recLen);
-            }
-
-            if (head + drainCount == tail) {
-                queueHead = 0;
-                queueTail = 0;
-            } else {
-                queueHead = head + drainCount;
             }
         }
 
+        uint256 newExcess;
         if (inhibit) {
-            storedExcess = INHIBITOR;
-        } else if (storedExcess == INHIBITOR) {
-            storedExcess = 0;
+            newExcess = INHIBITOR;
+        } else if (excess == INHIBITOR) {
+            newExcess = 0;
         } else {
-            uint256 newExcess = storedExcess + count;
-            if (newExcess > TARGET_DEPOSIT_REQUESTS_PER_BLOCK) {
-                storedExcess = newExcess - TARGET_DEPOSIT_REQUESTS_PER_BLOCK;
+            uint256 total = excess + currentCount;
+            if (total > TARGET_DEPOSIT_REQUESTS_PER_BLOCK) {
+                newExcess = total - TARGET_DEPOSIT_REQUESTS_PER_BLOCK;
             } else {
-                storedExcess = 0;
+                newExcess = 0;
             }
         }
 
-        count = 0;
-        return output;
+        assembly {
+            sstore(EXCESS_STORAGE_SLOT, newExcess)
+            sstore(COUNT_STORAGE_SLOT, 0)
+        }
     }
 
     function _fakeExponential(
@@ -211,21 +383,5 @@ contract CredentialDepositContract {
             i += 1;
         }
         return output / denominator;
-    }
-
-    function _toLittleEndian32(uint32 x) internal pure returns (bytes4) {
-        return bytes4(
-            ((x & 0x000000ff) << 24) | ((x & 0x0000ff00) << 8)
-                | ((x & 0x00ff0000) >> 8) | ((x & 0xff000000) >> 24)
-        );
-    }
-
-    function _toLittleEndian64(uint64 x) internal pure returns (bytes8) {
-        uint64 v = ((x & 0x00000000ffffffff) << 32)
-            | ((x & 0xffffffff00000000) >> 32);
-        v = ((v & 0x0000ffff0000ffff) << 16)
-            | ((v & 0xffff0000ffff0000) >> 16);
-        v = ((v & 0x00ff00ff00ff00ff) << 8) | ((v & 0xff00ff00ff00ff00) >> 8);
-        return bytes8(v);
     }
 }
