@@ -57,11 +57,11 @@ fn main() {
     let (seed, path, context) = witness::decode(&input).expect("invalid BIP-32 witness");
     let addr = derive_account(seed, path);
 
-    let mut intent = Vec::with_capacity(131);
+    let mut intent = Vec::with_capacity(99);
     intent.extend_from_slice(b"EIP-8425/recover/v1");
     intent.extend_from_slice(&context[..32]); // chain ID
     intent.extend_from_slice(&addr);
-    intent.extend_from_slice(&context[32..]); // nonce, source address, code hash
+    intent.extend_from_slice(&context[32..]); // nonce and delegate address
 
     let mut mac = Hmac::<Sha256>::new_from_slice(seed).unwrap();
     mac.update(&intent);

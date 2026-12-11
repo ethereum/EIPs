@@ -76,7 +76,7 @@ fn bip32_guest_paths() {
         for child in path {
             input.extend_from_slice(&child.to_be_bytes());
         }
-        input.extend([0; 92]);
+        input.extend([0; 60]); // chain ID, nonce and delegate address
         let env = ExecutorEnv::builder().write_slice(&input).build().unwrap();
         let session = executor.execute(env, &elf).unwrap();
         assert_eq!(session.exit_code, ExitCode::Halted(0));

@@ -86,16 +86,59 @@ class TranslateLLVM:
         if self.n.maxh[OUTER] > 1024:
             raise NotImplementedError("the top level overflows the stack")
         self.fns = []
+        self.grouping()
 
     # -- module ----------------------------------------------------------
+
+    def grouping(self):
+        """A jump or a fall into a CALLDEST enters a subroutine without
+        a call (jit.py, annotate and enter).  Where jit.py makes that a
+        jump -- the subroutine entered never returns, or nothing of the
+        frame stays beneath its arguments -- the two subroutines are
+        made one function here, the jump a branch within it: so a
+        state machine is a loop, however long it runs.  A function of
+        several subroutines takes the entry to begin at as an argument,
+        and keeps the base of its frame in a slot, since an entry with
+        items left beneath moves it up.  Top-level code enters a
+        subroutine once at most, and calls it."""
+        n = self.n
+        group = {e: e for e in n.inputs if e is not OUTER}
+
+        def find(e):
+            while group[e] != e:
+                group[e] = group[group[e]]
+                e = group[e]
+            return e
+        merged = set()
+        for (src, dest), off in n.enter.items():
+            e = OUTER if src is None else n.entry[src]
+            if e is OUTER or self.kept(src, dest) and \
+                    n.net.get(dest) is not None:
+                continue                 # a call
+            group[find(e)] = find(dest)
+            merged |= {e, dest}
+        self.group = {}                  # entry -> its function's first
+        self.members = {}
+        for e in merged:
+            self.group[e] = find(e)
+        for e, g in self.group.items():
+            self.members.setdefault(g, []).append(e)
+
+    def kept(self, src, dest):
+        """The items of the frame beneath the arguments, on entering
+        the subroutine at dest from the instruction at src."""
+        n = self.n
+        e = OUTER if src is None else n.entry[src]
+        return n.inputs[e] + n.enter[(src, dest)] - n.inputs[dest]
 
     def translate(self):
         n = self.n
         self.function(OUTER)
-        entries = sorted(p for p in n.offset if self.code[p] == CALLDEST)
+        entries = sorted(p for p in n.offset if self.code[p] == CALLDEST
+                         and (p not in self.group or self.group[p] == p))
         for pc in entries:
             self.function(pc)
-        for pc in entries:               # the careful copies: see aot.py
+        for pc in entries:               # the careful copies: see jit.py
             self.function(pc, careful=True)
         return "\n".join([self.header()] + [f.text() for f in self.fns] +
                          [self.helpers()])
@@ -116,26 +159,48 @@ class TranslateLLVM:
         return "\n".join(lines) + "\n"
 
     def ret_type(self, entry):
-        """A subroutine returns the gas remaining and its frame."""
-        net = self.n.net.get(entry)
-        items = 0 if net is None else self.n.inputs[entry] + net
+        """A subroutine returns the gas remaining and its frame; a
+        function of several, the longest frame any of them returns."""
+        n = self.n
+        items = max(0 if n.net.get(e) is None else n.inputs[e] + n.net[e]
+                    for e in self.members.get(self.group.get(entry), [entry]))
         return "{" + ", ".join(["i64"] + ["i256"] * items) + "}"
+
+    def callee(self, f, dest, careful, base, depth, gas, args):
+        """The call of the subroutine at dest: its function, with the
+        entry and the arguments its other subroutines take, if it has
+        others."""
+        n = self.n
+        g = self.group.get(dest)
+        which = ""
+        if g is not None:
+            which = f", i32 {dest}"
+            most = max(n.inputs[e] for e in self.members[g])
+            args = args + ["undef"] * (most - len(args))
+        return (f"call {self.ret_type(dest)} "
+                f"@{'C' if careful else 'F'}{dest if g is None else g}"
+                f"(i64 {base}, i64 {depth}, i64 {gas}{which}"
+                + "".join(f", i256 {a}" for a in args) + ")")
 
     # -- one function per subroutine -------------------------------------
 
     def function(self, entry, careful=False):
         n, code = self.n, self.code
-        pcs = sorted(pc for pc in n.offset if n.entry[pc] == entry)
-        b = n.inputs[entry]
-        nslots = b + n.maxh[entry]
+        members = self.members.get(self.group.get(entry), [entry])
+        several = entry in self.group
+        pcs = sorted(pc for pc in n.offset if n.entry[pc] in members)
+        b = max(n.inputs[e] for e in members)
+        nslots = max(n.inputs[e] + n.maxh[e] for e in members)
+        self.cur, self.careful, self.several = entry, careful, several
         if entry is OUTER:
             f = Fn("define void @evm_entry()")
             first = 0
         else:
             args = "".join(f", i256 %in{j}" for j in range(b))
+            which = ", i32 %which" if several else ""
             f = Fn(f"define internal {self.ret_type(entry)} "
                    f"@{'C' if careful else 'F'}{entry}"
-                   f"(i64 %base, i64 %depth, i64 %gas0{args})")
+                   f"(i64 %base, i64 %depth, i64 %gas0{which}{args})")
             first = entry
         self.fns.append(f)
         f.label("entry")
@@ -145,6 +210,25 @@ class TranslateLLVM:
         if entry is OUTER:
             f.emit(f"store i64 {GAS_LIMIT}, ptr %gasp")
             base, depth = "0", "0"
+            if (None, 0) in n.enter:     # the code begins in a subroutine
+                self.enter(f, None, 0, 0, base, depth)
+        elif several:
+            f.emit("%basep = alloca i64")
+            f.emit("store i64 %base, ptr %basep")
+            f.emit("store i64 %gas0, ptr %gasp")
+            depth = f.op("add i64 %depth, 1")
+            self.check(f, f"icmp ugt i64 {depth}, 1024", "depth")
+            f.emit("switch i32 %which, label %trap_unimp [" + " ".join(
+                f"i32 {e}, label %E{e}" for e in sorted(members)) + "]")
+            for e in sorted(members):    # begin at e, with its arguments
+                f.label(f"E{e}")
+                for j in range(n.inputs[e]):
+                    f.emit(f"store i256 %in{j}, ptr %s{j}")
+                if not careful:
+                    self.roomy(f, e, "%base", "%depth", "%gas0",
+                               [f"%in{j}" for j in range(n.inputs[e])])
+                f.emit(f"br label %B{e}")
+            base = None                  # in %basep
         else:
             f.emit("store i64 %gas0, ptr %gasp")
             for j in range(b):
@@ -162,19 +246,24 @@ class TranslateLLVM:
                 f.emit(f"ret {ty} {r}")
                 f.label("roomy")
             base = "%base"
-        f.emit(f"br label %B{first}")
+        if not f.terminated:
+            f.emit(f"br label %B{first}")
         for pc in pcs:
             op = code[pc]
             if pc in self.gas:                       # block leader
                 f.goto(f"B{pc}")
                 f.label(f"B{pc}")
                 if careful:              # does this block fit?
-                    self.check(f, f"icmp ugt i64 %base, "
+                    self.check(f, f"icmp ugt i64 {self.base(f, base)}, "
                                f"{1024 - self.need[pc]}", "ovf")
                 self.gas_check(f, self.gas[pc])
             if op == CALLDEST or pc in n.folded:
                 continue
             self.instr(f, pc, op, base, depth)
+            nxt = pc + 1                 # a fall into another subroutine
+            if not f.terminated and (pc, nxt) in n.enter:
+                self.enter(f, pc, nxt, n.inputs[n.entry[pc]]
+                           + n.enter[(pc, nxt)], base, depth)
         if not f.terminated:                         # ran off the end
             f.emit("call void @__rt_stop()")
             f.emit("unreachable")
@@ -182,6 +271,65 @@ class TranslateLLVM:
             f.label(f"trap_{name}")
             f.emit(f"call void @__rt_trap(ptr @.msg_{name})")
             f.emit("unreachable")
+
+    def base(self, f, base):
+        """The base of the frame: an argument, or kept in a slot by a
+        function of several subroutines."""
+        return f.op("load i64, ptr %basep") if base is None else base
+
+    def roomy(self, f, e, base, depth, gas, args):
+        """In a fast copy of a function of several subroutines, about
+        to begin the one at e: if its deepest path may not fit, the
+        careful copy runs instead."""
+        n = self.n
+        tight = f.op(f"icmp ugt i64 {base}, "
+                     f"{1024 - (n.inputs[e] + n.maxh[e])}")
+        yes, no = f.fresh("tight"), f.fresh("roomy")
+        f.emit(f"br i1 {tight}, label %{yes}, label %{no}")
+        f.label(yes)
+        ty = self.ret_type(e)
+        r = f.op("tail " + self.callee(f, e, True, base, depth, gas, args))
+        f.emit(f"ret {ty} {r}")
+        f.label(no)
+
+    def enter(self, f, src, dest, height, base, depth):
+        """Enter the subroutine at dest, with no return address, from a
+        frame of `height` items: the three cases of jit.py's enter."""
+        n = self.n
+        i, net = n.inputs[dest], n.net.get(dest)
+        k = height - i
+        g = f.op("load i64, ptr %gasp")
+        if self.cur is OUTER:            # once, and it never returns
+            f.op(self.callee(f, dest, False, k, -1, g,
+                             [self.ld(f, k + j) for j in range(i)]))
+            f.emit("unreachable")
+            return
+        if net is not None and k:        # called, uncounted; then return
+            cb = f.op(f"add i64 {self.base(f, base)}, {k}")
+            ty, mine = self.ret_type(dest), self.ret_type(self.cur)
+            r = f.op(self.callee(f, dest, False, cb, "%depth", g,
+                                 [self.ld(f, k + j) for j in range(i)]))
+            v = f.op(f"insertvalue {mine} undef, i64 "
+                     f"{f.op(f'extractvalue {ty} {r}, 0')}, 0")
+            for j in range(k):
+                v = f.op(f"insertvalue {mine} {v}, i256 {self.ld(f, j)}, "
+                         f"{j + 1}")
+            for j in range(i + net):
+                x = f.op(f"extractvalue {ty} {r}, {j + 1}")
+                v = f.op(f"insertvalue {mine} {v}, i256 {x}, {k + j + 1}")
+            f.emit(f"ret {mine} {v}")
+            return
+        assert self.several and self.group[dest] == self.group[self.cur]
+        if k:                            # the arguments down, the base up
+            for j in range(i):
+                self.st(f, j, self.ld(f, k + j))
+            f.emit(f"store i64 "
+                   f"{f.op(f'add i64 {self.base(f, base)}, {k}')}, "
+                   f"ptr %basep")
+        if not self.careful:
+            self.roomy(f, dest, self.base(f, base), "%depth", g,
+                       [self.ld(f, j) for j in range(i)])
+        f.emit(f"br label %B{dest}")
 
     def check(self, f, cond, trap):
         c = f.op(cond)
@@ -220,11 +368,26 @@ class TranslateLLVM:
         elif op in (0x50, JUMPDEST):
             pass
         elif op == JUMP:
-            f.emit(f"br label %B{self.branch_dest(pc)}")
+            dest = self.branch_dest(pc)
+            if (pc, dest) in n.enter:
+                self.enter(f, pc, dest, at - 1, base, depth)
+            else:
+                f.emit(f"br label %B{dest}")
         elif op == JUMPI:
+            dest = self.branch_dest(pc)
             c = f.op(f"icmp ne i256 {self.ld(f, at - 2)}, 0")
-            f.emit(f"br i1 {c}, label %B{self.branch_dest(pc)}, "
-                   f"label %B{pc + 1}")
+            taken, on = f"B{dest}", f"B{pc + 1}"
+            if (pc, dest) in n.enter:
+                taken = f.fresh("enter")
+            if (pc, pc + 1) in n.enter:  # and falls into one
+                on = f.fresh("enter")
+            f.emit(f"br i1 {c}, label %{taken}, label %{on}")
+            if (pc, dest) in n.enter:
+                f.label(taken)
+                self.enter(f, pc, dest, at - 2, base, depth)
+            if (pc, pc + 1) in n.enter:
+                f.label(on)
+                self.enter(f, pc, pc + 1, at - 2, base, depth)
         elif op == CALLSUB:
             self.call(f, pc, base, depth)
         elif op == RETURNSUB:
@@ -269,11 +432,11 @@ class TranslateLLVM:
         k = b + h - i                                # caller items kept
         assert k >= 0, "call reaches below caller frame: outside subset"
         net = n.net.get(dest)
-        args = "".join(f", i256 {self.ld(f, k + j)}" for j in range(i))
+        args = [self.ld(f, k + j) for j in range(i)]
         g = f.op("load i64, ptr %gasp")
-        cb = base if k == 0 else f.op(f"add i64 {base}, {k}")
-        r = f.op(f"call {self.ret_type(dest)} @F{dest}"
-                 f"(i64 {cb}, i64 {depth}, i64 {g}{args})")
+        cb = self.base(f, base)
+        cb = cb if k == 0 else f.op(f"add i64 {cb}, {k}")
+        r = f.op(self.callee(f, dest, False, cb, depth, g, args))
         if net is None:                              # callee never returns
             f.emit("unreachable")
             return
@@ -284,8 +447,7 @@ class TranslateLLVM:
                     f.op(f"extractvalue {self.ret_type(dest)} {r}, {j + 1}"))
 
     def ret(self, f, pc, at):
-        entry = self.n.entry[pc]
-        ty = self.ret_type(entry)
+        ty = self.ret_type(self.cur)
         v = f.op(f"insertvalue {ty} undef, i64 "
                  f"{f.op('load i64, ptr %gasp')}, 0")
         for j in range(at):                          # the whole frame

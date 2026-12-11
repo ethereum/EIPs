@@ -18,8 +18,7 @@ import jit                                          # noqa: E402
 import stream                                       # noqa: E402
 import harness as H                                 # noqa: E402
 import llvm                                         # noqa: E402
-from compile import compile_yul                     # noqa: E402
-from evm64 import compile_yul64                     # noqa: E402
+from evm64 import compile_yul, compile_yul64        # noqa: E402
 from ir import translate_ir                         # noqa: E402
 from run7979 import execute                         # noqa: E402
 from test_translator import EXAMPLES                # noqa: E402
@@ -110,13 +109,13 @@ def main(argv):
              lambda g: interpreter("ge_r", new256, cd, g, 256)),
             ("ir/64", valid, want64,
              lambda g: interpreter("ge_r", new64, cd, g, 64)),
-            ("jit/256", valid, want256,
+            ("naive/256", valid, want256,
              lambda g: translated("ge_j", jit.Translate256, new256, cd, g)),
-            ("jit/64", valid, want64,
+            ("naive/64", valid, want64,
              lambda g: translated("ge_j", jit.Translate64, new64, cd, g)),
-            ("stream/64", valid, want64,
+            ("jit, no loop table/64", valid, want64,
              lambda g: translated("ge_s", stream.Stream64, new64, cd, g)),
-            ("table/64", valid, want64,
+            ("jit/64", valid, want64,
              lambda g: translated("ge_t", with_table, new64, cd, g)),
             ("aot/256", valid, want256,
              lambda g: translated("ge_a", aot.Translate256, new256, cd, g)),

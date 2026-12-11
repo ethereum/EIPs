@@ -172,6 +172,7 @@ class Opt64(Translate64):
         self.now = 0                     # counts steps: the order of reads
         self.shift, self.simples = 0, {}
         self.inlined, self.patches, self.deep = {}, [], {}
+        self.enters = []                 # out-of-line entries: see enter()
         self.e(".text", ".globl evm_entry")
         self.label("evm_entry")
         self.prelude()
@@ -188,7 +189,12 @@ class Opt64(Translate64):
         self.pc = pc
         self.now += 1
         self.activate(pc)
-        if pc in self.n.dests and self.vs is not None:
+        if self.code[pc] == CALLDEST:
+            src = self.falls_in(pc)      # from another subroutine?
+            if self.vs is not None and src is not False:
+                self.enter(pc, len(self.vs))
+            self.vs = None
+        elif pc in self.n.dests and self.vs is not None:
             self.flush(self.height(pc))
             self.preheader(pc)
 
@@ -201,10 +207,12 @@ class Opt64(Translate64):
             assert self.vs is None, "fall into CALLDEST"
             if self.careful:
                 self.label(f"C{pc}")
+                self.label(f"K{pc}")
                 self.block_fits(pc)
             else:
                 self.label(f"F{pc}")
                 self.prologue(pc)        # to C{pc} if the frame may not fit
+                self.label(f"L{pc}")
             self.charge(pc)
             self.check()
             self.canonical(n.inputs[pc])
@@ -240,6 +248,7 @@ class Opt64(Translate64):
             need = max(need, self.plan.subneed.get(pc, 0))
             nest = self.plan.subnest.get(pc, 0)
         self.e("addi sp, sp, -8", "sd ra, 0(sp)", "addi s1, s1, 1")
+        self.label(f"J{pc}")             # where a jump enters: see enter()
         self.patches.append((pc, len(self.asm)))
         self.e(*self.bounds(pc, need, nest))
 
@@ -274,6 +283,10 @@ class Opt64(Translate64):
                 if cold == careful:
                     self.label(label)
                     self.e(f"addi s2, s2, {amount}", f"j {target}")
+            for label, lines, cold in self.enters:
+                if cold == careful:
+                    self.label(label)
+                    self.asm += lines
         for pc in sorted(pc for pc, nest in self.deep.items() if nest):
             self.label(f"D{pc}")         # too deep for the inlined calls:
             self.e("li t6, 1024",        # too deep for this one?
@@ -292,6 +305,9 @@ class Opt64(Translate64):
         plan.seen, plan.final, plan.vids = self.seen, self.final, self.vid
         jumps = [(pc, self.branch_dest(pc)) for pc in pcs
                  if code[pc] in (JUMP, JUMPI)]
+        # a jump to a CALLDEST enters a subroutine, or begins it again:
+        # neither is planned for as a loop
+        jumps = [(pc, dest) for pc, dest in jumps if code[dest] != CALLDEST]
         loops = {}                       # head -> its last backward jump
         for pc, dest in jumps:
             if dest <= pc:
@@ -667,6 +683,9 @@ class Opt64(Translate64):
             pass
         elif op == JUMP:
             dest = self.branch_dest(pc)
+            if (pc, dest) in n.enter:
+                self.enter(dest, at - 1)
+                return
             self.flush(at - 1)
             if dest <= pc:
                 self.check()
@@ -675,6 +694,18 @@ class Opt64(Translate64):
         elif op == JUMPI:
             dest = self.branch_dest(pc)
             label = self.here(dest)
+            if (pc, dest) in n.enter:
+                # the branch is taken with the stack in its fixed
+                # registers: if that is all the subroutine's arguments,
+                # that is where it wants them
+                if at - 2 == n.inputs[dest]:
+                    label = f"J{dest}"
+                else:
+                    label = self.L("enter")
+                    if self.plan:
+                        self.enters.append((
+                            label, self.enter_lines(dest, at - 2),
+                            self.careful))
             refund = self.plan.refund.get(pc) if self.plan else None
             if refund:
                 label = self.L("refund")
@@ -707,6 +738,36 @@ class Opt64(Translate64):
             self.e("la t6, CALLDATA_LEN", f"ld {d}, 0(t6)")
         else:
             self.alu(pc, op, at)
+
+    def enter(self, dest, height):
+        """Enter the subroutine at dest with no return address, from a
+        frame of `height` items (jit.py, enter).  Nothing clever: the
+        stack goes to its fixed registers first."""
+        self.flush(height)
+        self.asm += self.enter_lines(dest, height)
+        self.vs = None
+
+    def enter_lines(self, dest, height):
+        """The instructions that enter dest from a frame of `height`
+        items in their fixed registers.  The jump is to J{dest}: past
+        what a call does, to the tests that send a frame that may not
+        fit to the careful copy."""
+        n = self.n
+        i, net = n.inputs[dest], n.net.get(dest)
+        k = height - i
+        assert k >= 0
+        saved, self.asm = self.asm, []
+        if net is not None and k:
+            self.e("addi s1, s1, -1")
+            self.call_emit(dest, k, i, net)
+            self.e("addi s1, s1, 1")
+            self.epilogue()
+        else:
+            if k:
+                self.slide(k, i)
+            self.e(f"j J{dest}")
+        lines, self.asm = self.asm, saved
+        return lines
 
     def jumpi_item(self, cond, height, label, backward):
         if cond[0] == "c":

@@ -10,7 +10,7 @@ use risc0_zkp::{
 use risc0_zkvm::{sha::Digest, sha::Digestible, ReceiptClaim, ALLOWED_CONTROL_ROOT};
 use sha3::{Digest as _, Keccak256};
 
-pub const REQUEST_BYTES: usize = 144;
+pub const REQUEST_BYTES: usize = 112;
 pub const PROOF_BYTES: usize = 222_668;
 pub const IMAGE_ID: &str = include_str!("../../image-id.hex");
 const OUTER_CONTROL_IDS: &str = include_str!("../../allowed-control-ids.hex");
@@ -23,7 +23,7 @@ pub fn journal(request: &[u8; REQUEST_BYTES]) -> [u8; 84] {
 
     let mut journal = [0; 84];
     journal[..20].copy_from_slice(&request[32..52]); // account
-    journal[20..52].copy_from_slice(&request[112..144]); // tag
+    journal[20..52].copy_from_slice(&request[80..]); // tag
     journal[52..].copy_from_slice(&hash.finalize());
     journal
 }
