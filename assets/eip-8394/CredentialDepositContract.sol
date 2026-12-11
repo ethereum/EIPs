@@ -15,26 +15,37 @@ contract CredentialDepositContract {
     uint256 internal constant QUEUE_TAIL_STORAGE_SLOT = 3;
     uint256 internal constant QUEUE_STORAGE_OFFSET = 4;
 
-    uint256 internal constant MAX_DEPOSIT_REQUESTS_PER_BLOCK = 64;
-    uint256 internal constant TARGET_DEPOSIT_REQUESTS_PER_BLOCK = 8;
+    uint256 internal constant MAX_CREDENTIAL_DEPOSIT_REQUESTS_PER_BLOCK = 64;
+    uint256 internal constant TARGET_CREDENTIAL_DEPOSIT_REQUESTS_PER_BLOCK = 8;
     uint256 internal constant MIN_REQUEST_FEE = 1;
     uint256 internal constant REQUEST_FEE_UPDATE_FRACTION = 17;
     uint256 internal constant INHIBITOR =
         0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff;
 
-    uint256 internal constant MIN_DEPOSIT_AMOUNT = 1_000_000_000; // 1 ETH in gwei
+    uint256 internal constant MIN_CREDENTIAL_DEPOSIT_AMOUNT = 1_000_000_000; // 1 ETH in gwei
 
-    // Calldata layout for a deposit (2006 bytes):
-    //   [0:36]     pubkey (36-byte leanXMSS public key: root[0:18] || param[18:36])
-    //   [36:72]    credential_metadata (36 bytes, e.g., VRF data)
-    //   [72:104]   withdrawal_credentials (32 bytes)
-    //   [104:112]  amount (big-endian uint64, in gwei)
-    //   [112:2006] signature (1894-byte leanXMSS proof of possession at leaf 0)
-    uint256 internal constant RECORD_SIZE = 112;
+    // Calldata layouts:
+    //   1) PoP-verified deposit (2006 bytes, is_topup = 0x00):
+    //        [0:36]     pubkey (36-byte leanXMSS public key: root[0:18] || param[18:36])
+    //        [36:72]    credential_metadata (36 bytes, e.g., VRF data)
+    //        [72:104]   withdrawal_credentials (32 bytes)
+    //        [104:112]  amount (big-endian uint64, in gwei)
+    //        [112:2006] signature (1894-byte leanXMSS proof of possession at leaf 0)
+    //   2) Signature-less top-up (44 bytes, is_topup = 0x01):
+    //        [0:36]     pubkey (36-byte leanXMSS public key)
+    //        [36:44]    amount (big-endian uint64, in gwei)
+    //
+    // Queued & dequeued record size: 113 bytes (4 storage slots):
+    //   [0:36]   pubkey
+    //   [36:72]  credential_metadata (zeroed for top-ups)
+    //   [72:104] withdrawal_credentials (zeroed for top-ups)
+    //   [104:112] amount (big-endian in storage & LOG0; little-endian in system output)
+    //   [112]    is_topup (0x00 = PoP-verified deposit, 0x01 = signature-less top-up)
+    uint256 internal constant RECORD_SIZE = 113;
     uint256 internal constant SLOTS_PER_RECORD = 4;
     uint256 internal constant SIGNATURE_SIZE = 1894;
-    uint256 internal constant DEPOSIT_CALLDATA_SIZE =
-        RECORD_SIZE + SIGNATURE_SIZE; // 2006
+    uint256 internal constant DEPOSIT_CALLDATA_SIZE = 112 + SIGNATURE_SIZE; // 2006
+    uint256 internal constant TOPUP_CALLDATA_SIZE = 44;
 
     bytes32 internal constant POP_DOMAIN =
         keccak256("leanXMSS deposit proof of possession v1");
@@ -53,6 +64,8 @@ contract CredentialDepositContract {
         }
     }
 
+    // Intentionally omits receive() (triggering solc warning 3628) so empty-calldata
+    // calls from SYSTEM_ADDRESS and fee queries route through fallback().
     fallback() external payable {
         if (msg.sender == SYSTEM_ADDRESS) {
             if (msg.value != 0) {
@@ -88,6 +101,11 @@ contract CredentialDepositContract {
             return;
         }
 
+        if (msg.data.length == TOPUP_CALLDATA_SIZE) {
+            _addTopUp(excess);
+            return;
+        }
+
         revert();
     }
 
@@ -97,8 +115,9 @@ contract CredentialDepositContract {
             currentCount := sload(COUNT_STORAGE_SLOT)
         }
         uint256 effectiveExcess = excess;
-        if (currentCount > TARGET_DEPOSIT_REQUESTS_PER_BLOCK) {
-            effectiveExcess += currentCount - TARGET_DEPOSIT_REQUESTS_PER_BLOCK;
+        if (currentCount > TARGET_CREDENTIAL_DEPOSIT_REQUESTS_PER_BLOCK) {
+            effectiveExcess +=
+                currentCount - TARGET_CREDENTIAL_DEPOSIT_REQUESTS_PER_BLOCK;
         }
         return _fakeExponential(
             MIN_REQUEST_FEE, effectiveExcess, REQUEST_FEE_UPDATE_FRACTION
@@ -110,7 +129,7 @@ contract CredentialDepositContract {
         assembly {
             amount := shr(192, calldataload(104))
         }
-        if (amount < MIN_DEPOSIT_AMOUNT) {
+        if (amount < MIN_CREDENTIAL_DEPOSIT_AMOUNT) {
             revert();
         }
 
@@ -131,16 +150,66 @@ contract CredentialDepositContract {
             let tail := sload(QUEUE_TAIL_STORAGE_SLOT)
             let slot := add(QUEUE_STORAGE_OFFSET, mul(tail, SLOTS_PER_RECORD))
 
-            // Store the 112-byte record across 4 storage slots (big-endian amount)
+            // Store the 113-byte record across 4 storage slots (big-endian amount, is_topup = 0x00)
             sstore(slot, calldataload(0))
             sstore(add(slot, 1), calldataload(32))
             sstore(add(slot, 2), calldataload(64))
-            // Keep bytes [96:112] left-aligned and zero the trailing 16 bytes
+            // Bytes [96:112] left-aligned; byte [112] (is_topup = 0x00) and trailing 15 bytes are zero
             sstore(add(slot, 3), shl(128, shr(128, calldataload(96))))
 
-            // Emit the exact 112-byte record as an anonymous log (LOG0)
-            calldatacopy(0, 0, RECORD_SIZE)
-            log0(0, RECORD_SIZE)
+            // Emit the exact 113-byte record as an anonymous log (LOG0)
+            let ptr := mload(0x40)
+            calldatacopy(ptr, 0, 112)
+            mstore8(add(ptr, 112), 0)
+            log0(ptr, RECORD_SIZE)
+
+            sstore(QUEUE_TAIL_STORAGE_SLOT, add(tail, 1))
+        }
+    }
+
+    function _addTopUp(uint256 excess) internal {
+        uint64 amount;
+        assembly {
+            amount := shr(192, calldataload(36))
+        }
+        if (amount < MIN_CREDENTIAL_DEPOSIT_AMOUNT) {
+            revert();
+        }
+
+        uint256 fee = _getFee(excess);
+        uint256 principal = uint256(amount) * 1 gwei;
+        if (msg.value < fee || msg.value - fee < principal) {
+            revert();
+        }
+
+        assembly {
+            let currentCount := sload(COUNT_STORAGE_SLOT)
+            sstore(COUNT_STORAGE_SLOT, add(currentCount, 1))
+
+            let tail := sload(QUEUE_TAIL_STORAGE_SLOT)
+            let slot := add(QUEUE_STORAGE_OFFSET, mul(tail, SLOTS_PER_RECORD))
+
+            // Store the 113-byte top-up record across 4 storage slots:
+            //   [0:36]   pubkey
+            //   [36:104] zeros (credential_metadata and withdrawal_credentials)
+            //   [104:112] amount_be
+            //   [112]    is_topup = 0x01
+            let w0 := calldataload(0)
+            let w1 := shl(224, shr(224, calldataload(32)))
+            let w3 := or(shl(128, amount), shl(120, 1))
+
+            sstore(slot, w0)
+            sstore(add(slot, 1), w1)
+            sstore(add(slot, 2), 0)
+            sstore(add(slot, 3), w3)
+
+            // Emit the exact 113-byte record as an anonymous log (LOG0)
+            let ptr := mload(0x40)
+            mstore(ptr, w0)
+            mstore(add(ptr, 32), w1)
+            mstore(add(ptr, 64), 0)
+            mstore(add(ptr, 96), w3)
+            log0(ptr, RECORD_SIZE)
 
             sstore(QUEUE_TAIL_STORAGE_SLOT, add(tail, 1))
         }
@@ -213,13 +282,13 @@ contract CredentialDepositContract {
             return false;
         }
 
-        // Evaluate all 72 WOTS+ chains to their tips and compute leaf hash.
+        // Evaluate all 72 hash chains to their tips and compute leaf hash.
         // Leaf hash input (1336 bytes = 40-byte tweak + 72 * 18 bytes):
         //   tweak: param[18] || 0x00[9] || 0x01 || leaf_index_be[4] || 0x00[8]
         bytes32 node;
         assembly {
             let leafBuf := mload(0x40)
-            let chainBuf := add(leafBuf, 1344) // scratch buffer of 58 bytes for chain hashing
+            let chainBuf := add(leafBuf, 1376) // scratch buffer of 58 bytes (past leafBuf + 1350)
             let mask18 := shl(112, sub(shl(144, 1), 1))
 
             // Initialize leaf tweak (leaf_index = 0, domain = 1 at byte 27)
@@ -248,7 +317,7 @@ contract CredentialDepositContract {
             // Leaf hash over 40 + 72 * 18 = 1336 bytes
             node := and(keccak256(leafBuf, 1336), mask18)
 
-            // Walk Merkle auth path for h = 32 levels (leaf_index = 0 -> always left child!)
+            // Walk Merkle auth path for h = 32 levels (leaf_index = 0 -> always left child)
             // Tree node input (76 bytes):
             //   param[18] || 0x00[9] || 0x02 || 0x00[4] || level_be[4] || pos_be[4] (= 0) || left[18] || right[18]
             let treeBuf := leafBuf
@@ -279,9 +348,10 @@ contract CredentialDepositContract {
         }
 
         uint256 available = tail - head;
-        uint256 drainCount = available < MAX_DEPOSIT_REQUESTS_PER_BLOCK
+        uint256 drainCount = available
+            < MAX_CREDENTIAL_DEPOSIT_REQUESTS_PER_BLOCK
             ? available
-            : MAX_DEPOSIT_REQUESTS_PER_BLOCK;
+            : MAX_CREDENTIAL_DEPOSIT_REQUESTS_PER_BLOCK;
 
         output = new bytes(drainCount * RECORD_SIZE);
 
@@ -294,11 +364,13 @@ contract CredentialDepositContract {
                     )
                     mstore(dst, sload(slot))
                     mstore(add(dst, 32), sload(add(slot, 1)))
-                    mstore(add(dst, 64), sload(add(slot, 2)))
+                    let w2 := sload(add(slot, 2))
+                    mstore(add(dst, 64), w2)
 
                     let w3 := sload(add(slot, 3))
-                    // Upper 8 bytes of w3 are withdrawal_credentials[24:32];
-                    // next 8 bytes (bits 128..191) are big-endian uint64 amount.
+                    // Bytes [0:8] of w3 are withdrawal_credentials[24:32];
+                    // bytes [8:16] (bits 128..191) are big-endian uint64 amount;
+                    // byte [16] (bits 120..127) is is_topup (0x00 or 0x01).
                     let amtBe := and(shr(128, w3), 0xffffffffffffffff)
                     let amtLe := or(
                         shl(56, and(amtBe, 0xff)),
@@ -327,12 +399,13 @@ contract CredentialDepositContract {
                             )
                         )
                     )
-                    // Reassemble word: upper 8 bytes unchanged, next 8 bytes = amtLe, low 16 bytes zero
+                    // Write [dst+80, dst+112) and [dst+112] without exceeding RECORD_SIZE (113)
                     let outW3 := or(
                         and(w3, 0xffffffffffffffff000000000000000000000000000000000000000000000000),
                         shl(128, amtLe)
                     )
-                    mstore(add(dst, 96), outW3)
+                    mstore(add(dst, 80), or(shl(128, w2), shr(128, outW3)))
+                    mstore8(add(dst, 112), byte(16, w3))
                     dst := add(dst, RECORD_SIZE)
                 }
             }
@@ -356,8 +429,9 @@ contract CredentialDepositContract {
             newExcess = 0;
         } else {
             uint256 total = excess + currentCount;
-            if (total > TARGET_DEPOSIT_REQUESTS_PER_BLOCK) {
-                newExcess = total - TARGET_DEPOSIT_REQUESTS_PER_BLOCK;
+            if (total > TARGET_CREDENTIAL_DEPOSIT_REQUESTS_PER_BLOCK) {
+                newExcess =
+                    total - TARGET_CREDENTIAL_DEPOSIT_REQUESTS_PER_BLOCK;
             } else {
                 newExcess = 0;
             }
