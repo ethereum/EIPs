@@ -1,22 +1,33 @@
 """Validation and EVM64, alone and together, at six execution tiers.
 
-Cells (one row each in the tables; kernels are the columns):
-  interp/256  legacy bytecode on the baseline interpreter — status quo
-  interp/64   EVM64 bytecode on the same interpreter — EVM64 alone
-  ir/256      validated 7979 bytecode as register IR, interpreted —
-              validation alone, the deployable middle path
-  ir/64       both, interpreted as register IR
-  jit/256     validated bytecode translated to RISC-V in one pass, as
-              a streaming JIT would — validation alone
-  jit/64      both proposals composed, one-pass translation
-  stream/64   both, translated by a streaming JIT that looks ahead to
-              the end of the block in hand (stream.py)
-  table/64    the same, given the loop table kept from validation
-  aot/256     validation alone, translated at deploy with every
-              linear-time optimization (aot.py)
-  aot/64      both, the same
-  llvm/256    validation alone through an optimizing compiler
-  llvm/64     both, through the optimizing compiler: the ceiling
+Baselines (rows of real interpreters, on today's code; each is the
+status quo of its table when present, and the ratios are taken to it):
+  evmone      evmone's Baseline interpreter, in the qemu tables
+  evmone/adv  evmone's Advanced interpreter, the same
+              (RV_EVMONE names the binary evmone-setup.sh builds)
+  ethrex      ethrex's interpreter, in the Zisk tables
+              (RV_ETHREX names the guest ethrex-setup.sh builds)
+
+Cells (one row each in the tables; kernels are the columns).  A name
+ends in the width of its words: /256 is today's EVM, /64 uses the
+proposed 64-bit opcodes.  The interp cells run today's code; the rest
+run code with EIP-7979's instructions, validated:
+  interp/256  this harness's own interpreter
+  interp/64   the same interpreter
+  ir/256      translated at deploy to a register code, then interpreted
+  ir/64       the same
+  naive/256   compiled naively, each instruction by itself, from a
+              template, in one pass (jit.py)
+  naive/64    the same
+  jit/64      compiled and optimized just in time: a block at a time,
+              as the code first runs, from the tables kept at deploy
+              (stream.py)
+  aot/256     compiled and optimized ahead of time, at deploy, with
+              every pass that is linear in the code (aot.py)
+  aot/64      the same
+  llvm/256    compiled ahead of time by LLVM at -O2, with no bound on
+              compile time: a practical target that is hard to beat
+  llvm/64     the same
               (the llvm cells need LLVM with the RISC-V target)
 
 The metric is executed RISC-V instructions, counted exactly by qemu
@@ -54,6 +65,7 @@ from stream import Stream64, loop_table                # noqa: E402
 from ir import translate_ir, ir_ops_h               # noqa: E402
 from llvm import translate_llvm                     # noqa: E402
 import validator                            # noqa: E402
+import ethrex                               # noqa: E402
 from test_translator import EXAMPLES                # noqa: E402
 
 # programs of our own, in test_translator's form, for cases the
@@ -185,6 +197,9 @@ ZISKEMU = os.environ.get("RV_ZISKEMU",
                          "/tmp/zisk-src/target/release/ziskemu")
 LLVM = os.environ.get("RV_LLVM", "/tmp/rv/usr/lib/llvm-15/bin")
 HAVE_LLVM = os.path.exists(os.path.join(LLVM, "llc"))
+EVMONE = os.environ.get("RV_EVMONE")      # evmone-run (evmone-setup.sh)
+EVMONE_ROWS = [("evmone", "baseline"), ("evmone/adv", "advanced")]
+EVM_GAS = 10_000_000_000
 LLC_FLAGS = ("-O2 -mtriple=riscv64-unknown-linux-gnu -mattr=+m,+a,+f,+d,+c"
              " -target-abi=lp64d").split()
 ZLLC_FLAGS = ("-O2 -mtriple=riscv64-unknown-linux-gnu -mattr=+m,+a"
@@ -482,13 +497,19 @@ def run_binary(path):
     return r.stdout.strip()
 
 
-def count_instructions(path):
+def count_instructions(path, args=(), fixed=False, stdout=None):
     """Exact executed-instruction count: -d nochain,exec logs every executed
     translation block, -d in_asm gives each block's instruction count.
-    Equivalent to -singlestep counting (verified) but ~10x faster."""
+    Equivalent to -singlestep counting (verified) but ~10x faster.
+    fixed runs qemu with address-space randomization off, for a binary
+    whose C library's start-up otherwise varies by a few instructions.
+    stdout, a list, receives what the program printed."""
     log = os.path.join(BUILD, "qemu.log")
-    r = sh([QEMU, "-d", "nochain,exec,in_asm", "-D", log, path])
+    pre = ["setarch", os.uname().machine, "-R"] if fixed else []
+    r = sh(pre + [QEMU, "-d", "nochain,exec,in_asm", "-D", log, path, *args])
     assert r.returncode == 0, f"count run failed: {r.stderr}"
+    if stdout is not None:
+        stdout.append(r.stdout.strip())
     sizes, total = {}, 0
     with open(log, errors="replace") as f:
         it = iter(f)
@@ -511,6 +532,58 @@ def count_instructions(path):
     return total
 
 
+_evmone_startup = {}
+
+
+def evmone(mode, code, calldata):
+    """One run of code in evmone's `mode` interpreter.  Returns the
+    instructions executed, less those of a run whose code is STOP --
+    the process's start-up, the driver and the VM's creation -- with
+    the gas used and the output.  The count includes evmone's analysis
+    of the code."""
+    def run(code, calldata):
+        p = os.path.join(BUILD, "evmone-code.hex")
+        with open(p, "w") as f:
+            f.write(code.hex())
+        out = []
+        n = count_instructions(EVMONE, [mode, p, calldata.hex(), str(EVM_GAS)],
+                               fixed=True, stdout=out)
+        f = out[0].split()
+        assert f[1] == "0", f"evmone: {out[0]}"
+        return n, int(f[3]), f[5] if len(f) > 5 else ""
+    if mode not in _evmone_startup:
+        _evmone_startup[mode] = run(b"\x00", b"")[0]
+    n, gas, out = run(code, calldata)
+    return n - _evmone_startup[mode], gas, out
+
+
+def measure_evmone(name, src, calldata, want):
+    """The evmone rows for one kernel: today's code, the result checked
+    against the oracle and the gas against run7979.py's."""
+    code = compile_yul(src, "legacy")
+    _, _, gas = execute(code, calldata, gas_limit=EVM_GAS)
+    counts = {}
+    for row, mode in EVMONE_ROWS:
+        n, used, out = evmone(mode, code, calldata)
+        assert out == want, f"{name} [{row}]: {out}"
+        assert used == gas, f"{name} [{row}]: gas {used}, not {gas}"
+        counts[row] = n
+    return counts
+
+
+def measure_ethrex(name, src, n, want):
+    """The ethrex row for one kernel: its Zisk cost, less that of a
+    frame whose code is STOP."""
+    code = compile_yul(ethrex.constant_argument(src, n), "legacy")
+    _, _, gas = execute(code, b"", gas_limit=EVM_GAS)
+    empty = ethrex.run(ZISKEMU, b"\x00", ENV)[0]
+    cost, _, ok, used, digest = ethrex.run(ZISKEMU, code, ENV)
+    assert ok and digest == ethrex.keccak256(bytes.fromhex(want)), \
+        f"{name} [ethrex]"
+    assert used == gas, f"{name} [ethrex]: gas {used}, not {gas}"
+    return cost - empty
+
+
 def cells(name, src, calldata, zisk=False):
     """Build every cell's binary for one program; return {cell: path}."""
     leg256 = compile_yul(src, "legacy")
@@ -528,13 +601,11 @@ def cells(name, src, calldata, zisk=False):
                             zisk=z),
         "ir/64":      build(f"{t}_r64", new64, calldata, ir_width=64,
                             zisk=z),
-        "jit/256":    build(f"{t}_j256", new256, calldata,
+        "naive/256":  build(f"{t}_j256", new256, calldata,
                             Translate256(new256).translate(), zisk=z),
-        "jit/64":     build(f"{t}_j64", new64, calldata,
+        "naive/64":   build(f"{t}_j64", new64, calldata,
                             Translate64(new64).translate(), zisk=z),
-        "stream/64":  build(f"{t}_s64", new64, calldata,
-                            Stream64(new64).translate(), zisk=z),
-        "table/64":   build(f"{t}_t64", new64, calldata,
+        "jit/64":     build(f"{t}_t64", new64, calldata,
                             Stream64(new64, loop_table(new64)).translate(),
                             zisk=z),
         "aot/256":    build(f"{t}_a256", new256, calldata,
@@ -549,7 +620,7 @@ def cells(name, src, calldata, zisk=False):
 
 
 CELL_ORDER = ["interp/256", "interp/64", "ir/256", "ir/64",
-              "jit/256", "jit/64", "stream/64", "table/64",
+              "naive/256", "naive/64", "jit/64",
               "aot/256", "aot/64"] + \
     (["llvm/256", "llvm/64"] if HAVE_LLVM else [])
 
@@ -583,7 +654,7 @@ def check_examples():
 def check_counter():
     """The TB-log counter must agree with plain singlestep counting."""
     name, src, cases = EXAMPLES[0]
-    path = cells(name, src, cases[0][0])["jit/64"]
+    path = cells(name, src, cases[0][0])["naive/64"]
     r = subprocess.run(
         f"{QEMU} -singlestep -d nochain,exec {path} 2>&1 >/dev/null"
         f" | grep -c '^Trace'",
@@ -595,17 +666,19 @@ def check_counter():
 
 def print_table(title, table):
     """VMs as rows, kernels as columns: the counts, then the ratio of
-    each VM to interp/256.  table is {kernel: {cell: count}}."""
+    each VM to the status quo -- the first row, a real interpreter when
+    one is present.  table is {kernel: {row: count}}."""
     names = list(table)
+    rows = list(table[names[0]])
     w = max(len(n) for n in names) + 2
     print(f"\n{title}\n")
     print(f"{'VM':12s}" + "".join(f"{n:>{w}s}" for n in names))
-    for cell in CELL_ORDER:
+    for cell in rows:
         print(f"{cell:12s}" + "".join(f"{table[n][cell]:{w}d}" for n in names))
-    print(f"\n{'ratio to interp/256':12s}")
-    for cell in CELL_ORDER:
+    print(f"\nratio to {rows[0]}")
+    for cell in rows:
         print(f"{cell:12s}" + "".join(
-            f"{table[n]['interp/256'] / table[n][cell]:{w}.1f}" for n in names))
+            f"{table[n][rows[0]] / table[n][cell]:{w}.1f}" for n in names))
 
 
 def measure(which=None):
@@ -618,16 +691,16 @@ def measure(which=None):
         exp64 = word(oracle(n, MASK64)).hex()
         want = {c: exp64 if c.endswith("/64") else exp256
                 for c in CELL_ORDER}
-        counts = {}
+        counts = measure_evmone(name, src, calldata, exp256) if EVMONE else {}
         for cell in CELL_ORDER:
             got = run_binary(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got}"
             counts[cell] = count_instructions(bins[cell])
-        again = count_instructions(bins["jit/64"])
-        assert again == counts["jit/64"], "counts must be deterministic"
+        again = count_instructions(bins["naive/64"])
+        assert again == counts["naive/64"], "counts must be deterministic"
         table[name] = counts
         print(f"measured {name}: " +
-              " ".join(f"{c}={counts[c]}" for c in CELL_ORDER))
+              " ".join(f"{c}={counts[c]}" for c in counts))
     print_table("executed RISC-V instructions (qemu)", table)
     return table
 
@@ -660,14 +733,15 @@ def measure_zisk(which=None):
         exp64 = word(oracle(n, MASK64)).hex()
         want = {c: exp64 if c.endswith("/64") else exp256
                 for c in CELL_ORDER}
-        counts = {}
+        counts = ({"ethrex": measure_ethrex(name, src, n, exp256)}
+                  if ethrex.ETHREX else {})
         for cell in CELL_ORDER:
             got = run_zisk(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got!r}"
             counts[cell] = count_zisk(bins[cell])
         table[name] = counts
         print(f"measured {name} in zisk: " +
-              " ".join(f"{c}={counts[c]}" for c in CELL_ORDER))
+              " ".join(f"{c}={counts[c]}" for c in counts))
     print_table("Zisk zkVM cost", table)
     return table
 
