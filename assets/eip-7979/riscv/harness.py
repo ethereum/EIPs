@@ -29,6 +29,8 @@ run code with EIP-7979's instructions, validated:
               compile time: a practical target that is hard to beat
   llvm/64     the same
               (the llvm cells need LLVM with the RISC-V target)
+  c/64        the kernel written in C, with gas and a call depth limit
+              (kernels.c): no EVM code at all
 
 The metric is executed RISC-V instructions, counted exactly by qemu
 (-singlestep -d nochain,exec).  RISC-V instruction count is a proxy
@@ -584,6 +586,22 @@ def measure_ethrex(name, src, n, want):
     return cost - empty
 
 
+def build_c(k, calldata, zisk=False):
+    """The c/64 cell of kernel number k: kernels.c, by the same compiler
+    and with the same runtime as the other cells."""
+    suffix = "_z" if zisk else ""
+    extra = ZFLAGS + ["-T", os.path.join(HERE, "zisk.ld")] if zisk else []
+    pd = os.path.join(BUILD, f"c{k}{suffix}_pd.c")
+    with open(pd, "w") as f:
+        f.write(prog_data(b"\x00", calldata))
+    out = os.path.join(BUILD, f"c{k}{suffix}")
+    r = sh(GCC + CFLAGS + extra + ["-Wall", f"-DKERNEL={k}", "-I", BUILD,
+                                   "-o", out, os.path.join(HERE, "kernels.c"),
+                                   pd, os.path.join(BUILD, f"runtime{suffix}.o")])
+    assert r.returncode == 0, f"c/64 {k}: {r.stderr}"
+    return out
+
+
 def cells(name, src, calldata, zisk=False):
     """Build every cell's binary for one program; return {cell: path}."""
     leg256 = compile_yul(src, "legacy")
@@ -683,7 +701,7 @@ def print_table(title, table):
 
 def measure(which=None):
     table = {}
-    for name, src, calldata, oracle, n in KERNELS:
+    for k, (name, src, calldata, oracle, n) in enumerate(KERNELS):
         if which is not None and which not in name:
             continue
         bins = cells(name, src, calldata)
@@ -698,6 +716,9 @@ def measure(which=None):
             counts[cell] = count_instructions(bins[cell])
         again = count_instructions(bins["naive/64"])
         assert again == counts["naive/64"], "counts must be deterministic"
+        c = build_c(k, calldata)
+        assert run_binary(c) == exp64, f"{name} [c/64]"
+        counts["c/64"] = count_instructions(c)
         table[name] = counts
         print(f"measured {name}: " +
               " ".join(f"{c}={counts[c]}" for c in counts))
@@ -725,7 +746,7 @@ def measure_zisk(which=None):
     """The same cells, costed by the Zisk zkVM's emulator."""
     compile_objects(zisk=True)
     table = {}
-    for name, src, calldata, oracle, n in KERNELS:
+    for k, (name, src, calldata, oracle, n) in enumerate(KERNELS):
         if which is not None and which not in name:
             continue
         bins = cells(name, src, calldata, zisk=True)
@@ -739,6 +760,9 @@ def measure_zisk(which=None):
             got = run_zisk(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got!r}"
             counts[cell] = count_zisk(bins[cell])
+        c = build_c(k, calldata, zisk=True)
+        assert run_zisk(c) == exp64, f"{name} [c/64]"
+        counts["c/64"] = count_zisk(c)
         table[name] = counts
         print(f"measured {name} in zisk: " +
               " ".join(f"{c}={counts[c]}" for c in counts))

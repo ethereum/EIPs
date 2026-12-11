@@ -19,6 +19,7 @@ code:
 | Compiled and optimized, just in time (JIT) | as the code first runs, a block at a time | `jit` |
 | Compiled and optimized, ahead of time (AOT) | at deploy, in time linear in the code | `aot` |
 | Compiled and optimized, ahead of time | before or apart from deploy, with no bound on compile time | `llvm` |
+| Written in C, with gas and a call depth limit: no EVM code | compiled before deploy | `c` |
 
 A row's name ends in the width of its words: `/256` is today's EVM,
 and `/64` uses the 64-bit opcodes.  evmone and ethrex are real
@@ -60,6 +61,7 @@ says, below.  One row per machine, one column per kernel:
     aot/64            35624      15623     33630    66489         300614          74556     153039
     llvm/256         305909      68394    201893   327732         990927         226248     427116
     llvm/64           30600       8097     30602    70460         345639          69455     251182
+    c/64              35579       8080     27582    64448          45587          51758     137490
 
     ratio to evmone
     evmone              1.0        1.0       1.0      1.0            1.0            1.0        1.0
@@ -75,6 +77,7 @@ says, below.  One row per machine, one column per kernel:
     aot/64             98.9      251.7      87.0     87.8           17.8           45.9       17.8
     llvm/256           11.5       57.5      14.5     17.8            5.4           15.1        6.4
     llvm/64           115.1      485.6      95.6     82.9           15.5           49.2       10.8
+    c/64               99.0      486.6     106.1     90.6          117.6           66.1       19.8
 
 Seven kernels, each driven by a count from calldata, each exercising a
 different part of the machine: *mul chain*, the multiplier and the ALU
@@ -142,6 +145,18 @@ recursion the two limits cannot be decided at translation, so every
 cell tests them at each call.  The call tree's 252x is what calls
 cost when they can be dissolved; this is what they cost when they
 cannot.
+
+The last row is the kernels written in C (`kernels.c`): no EVM code
+and no EVM memory, but the rules a chain would still impose, gas and
+a limit on the depth of calls, kept as these compilers keep them.  It
+is what a contract written for the machine would cost.  The AOT is
+level with it on the mul chain and euclid, within 1.1x to 1.4x on
+fibonacci, xorshift and the state machine, and 1.9x behind on the
+call tree, which the C compiler dissolves as LLVM does.  Store and sum
+is 6.6x behind: the C keeps 64-bit words in the machine's byte order,
+where the EVM code stores 32-byte big-endian words and pays for
+memory as it grows.  Most of what is left between compiled EVM code
+and C is the EVM's memory.
 
 The `jit/64` row reads the code once, a basic block at a time, and
 knows of what lies ahead only what was computed at deploy and kept
@@ -388,6 +403,7 @@ memory access by its width and alignment.
     aot/64          3520153    1237070    3523613    5743998       29907868        5480780   11002165
     llvm/256       27371981    4949912   20221622   23358267       83092358       15794695   29893629
     llvm/64         3167016     755133    3334146    6667975       35006117        5720673   18782710
+    c/64            3581178     768019    3147189    5601881        3860072        3842375   10455333
 
     ratio to ethrex
     ethrex              1.0        1.0        1.0        1.0            1.0            1.0        1.0
@@ -402,6 +418,7 @@ memory access by its width and alignment.
     aot/64             30.9      126.4       37.8       32.1            5.4           27.2       11.4
     llvm/256            4.0       31.6        6.6        7.9            2.0            9.4        4.2
     llvm/64            34.3      207.0       40.0       27.7            4.7           26.0        6.7
+    c/64               30.4      203.5       42.3       32.9           42.2           38.8       12.0
 
 The first row is the status quo here: ethrex's interpreter, built for
 Zisk, on the same kernels ("The status quo", below).  This harness's
@@ -411,7 +428,9 @@ translator at 256 bits is between 0.97x and 2.0x: ethrex does its
 does not.  The AOT at 256 bits is 2.2x to 20x cheaper.  With the
 64-bit instructions the naive translator is 4.0x to 12x cheaper than
 ethrex, the JIT 4.8x to 126x, the AOT 5.4x to 126x, and LLVM 4.7x to
-207x.
+207x.  The kernels written in C are 12x to 204x cheaper than ethrex;
+the AOT is between 0.98x and 1.4x of them on five kernels, 1.6x on
+the call tree, and 7.7x on store and sum.
 
 Outputs were verified in-VM (the UART echoes the returndata) and
 costs are deterministic across runs.  To reproduce: `sh zisk-setup.sh`
@@ -632,6 +651,7 @@ store loop writes the 32 bytes of each word one at a time.
     interp_ir.c  register-IR interpreter, block-level gas
     runtime.c    _start, syscalls, hex printer; keeps counts pure
     zisk.ld      linker script for the Zisk zkVM build
+    kernels.c    the kernels written in C, metered: the c row
     harness.py   builds all cells, verifies agreement, counts
     gas_exact.py every cell completes with exactly the EVM's gas and
                  traps with one less
