@@ -30,7 +30,7 @@ contract CredentialDepositContract {
     //        [36:72]    credential_metadata (36 bytes, e.g., VRF data)
     //        [72:104]   withdrawal_credentials (32 bytes)
     //        [104:112]  amount (big-endian uint64, in gwei)
-    //        [112:2006] signature (1894-byte leanXMSS proof of possession at leaf 0)
+    //        [112:2006] signature (1894-byte leanXMSS proof of possession at any leaf)
     //   2) Signature-less top-up (44 bytes, is_topup = 0x01):
     //        [0:36]     pubkey (36-byte leanXMSS public key)
     //        [36:44]    amount (big-endian uint64, in gwei)
@@ -215,20 +215,21 @@ contract CredentialDepositContract {
         }
     }
 
-    /// @dev Verifies a leanXMSS:n18:h32:w4v72T147 proof of possession at leaf 0
+    /// @dev Verifies a leanXMSS:n18:h32:w4v72T147 proof of possession at any leaf index
     ///      over message = keccak256(POP_DOMAIN || chain_id_be32 || calldata[0:104]) || 0x00000000.
     function _verifyProofOfPossession() internal view returns (bool) {
         // Signature sits at calldata[112:2006]:
-        //   [112:116]   leaf_index (uint32 little-endian, must be 0)
+        //   [112:116]   leaf_index (uint32 little-endian)
         //   [116:134]   rho (18 bytes)
         //   [134:1430]  72 chain values * 18 bytes = 1296 bytes
         //   [1430:2006] 32 Merkle siblings * 18 bytes = 576 bytes
-        uint32 leafIndexLe;
+        uint32 leafIndex;
         assembly {
-            leafIndexLe := shr(224, calldataload(112))
-        }
-        if (leafIndexLe != 0) {
-            return false;
+            let raw := calldataload(112)
+            leafIndex := or(
+                or(shl(24, byte(3, raw)), shl(16, byte(2, raw))),
+                or(shl(8, byte(1, raw)), byte(0, raw))
+            )
         }
 
         // Compute 32-byte message hash (padded with 4 zero bytes to 36 bytes in encoding)
@@ -266,8 +267,8 @@ contract CredentialDepositContract {
             // Store 28-byte prefix left-aligned at ptr + 54
             mstore(add(ptr, 54), shl(32, XMSS_DOMAIN_PREFIX))
             mstore(add(ptr, 82), msgHash)
-            // 4 zero bytes of message padding + 4 zero bytes of leaf_index_be (0)
-            mstore(add(ptr, 114), 0)
+            // 4 zero bytes of message padding followed by 4-byte big-endian leafIndex
+            mstore(add(ptr, 114), shl(192, leafIndex))
             digest := keccak256(ptr, 122)
         }
 
@@ -290,13 +291,14 @@ contract CredentialDepositContract {
             let leafBuf := mload(0x40)
             let chainBuf := add(leafBuf, 1376) // scratch buffer of 58 bytes (past leafBuf + 1350)
             let mask18 := shl(112, sub(shl(144, 1), 1))
+            let paramWithLeaf := or(param, leafIndex)
 
-            // Initialize leaf tweak (leaf_index = 0, domain = 1 at byte 27)
-            mstore(leafBuf, or(param, 0x0100000000))
+            // Initialize leaf tweak (domain = 1 at byte 27, leaf_index_be at bytes 28..31)
+            mstore(leafBuf, or(paramWithLeaf, 0x0100000000))
             mstore(add(leafBuf, 32), 0)
 
-            // Initialize chain tweak prefix: param[18] || 0x00[10] || leaf_index_be[4] (= 0)
-            mstore(chainBuf, param)
+            // Initialize chain tweak prefix: param[18] || 0x00[10] || leaf_index_be[4]
+            mstore(chainBuf, paramWithLeaf)
             mstore(add(chainBuf, 32), 0)
 
             for { let i := 0 } lt(i, XMSS_V) { i := add(i, 1) } {
@@ -317,18 +319,30 @@ contract CredentialDepositContract {
             // Leaf hash over 40 + 72 * 18 = 1336 bytes
             node := and(keccak256(leafBuf, 1336), mask18)
 
-            // Walk Merkle auth path for h = 32 levels (leaf_index = 0 -> always left child)
+            // Walk Merkle auth path for h = 32 levels
             // Tree node input (76 bytes):
-            //   param[18] || 0x00[9] || 0x02 || 0x00[4] || level_be[4] || pos_be[4] (= 0) || left[18] || right[18]
+            //   param[18] || 0x00[9] || 0x02 || 0x00[4] || level_be[4] || pos_be[4] || left[18] || right[18]
             let treeBuf := leafBuf
             mstore(treeBuf, or(param, 0x0200000000))
 
+            let idx := leafIndex
             for { let level := 1 } lt(level, 33) { level := add(level, 1) } {
-                mstore(add(treeBuf, 32), shl(224, level))
-                mstore(add(treeBuf, 40), node)
+                let pos := shr(1, idx)
+                mstore(add(treeBuf, 32), or(shl(224, level), shl(192, pos)))
                 let sibOffset := add(1430, mul(sub(level, 1), XMSS_N))
-                calldatacopy(add(treeBuf, 58), sibOffset, XMSS_N)
+                switch and(idx, 1)
+                case 0 {
+                    // node is left child [40..58), sibling is right child [58..76)
+                    mstore(add(treeBuf, 40), node)
+                    calldatacopy(add(treeBuf, 58), sibOffset, XMSS_N)
+                }
+                default {
+                    // sibling is left child [40..58), node is right child [58..76)
+                    mstore(add(treeBuf, 58), node)
+                    calldatacopy(add(treeBuf, 40), sibOffset, XMSS_N)
+                }
                 node := and(keccak256(treeBuf, 76), mask18)
+                idx := pos
             }
         }
 
