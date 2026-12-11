@@ -1,6 +1,6 @@
 # EIP-8425 recovery proof
 
-Run these commands from `assets/eip-8425`. The [guest](zk/guest/src/main.rs) derives the account and binds the request to its seed. The [verifier](zk/host/src/lib.rs) checks the proof. The [state model](recovery.py) checks the delegate's runtime code hash and sets the recovered account's code to `0xef0101 || source`, where `source` is the authorized delegate address.
+Run these commands from `assets/eip-8425`. The [guest](zk/guest/src/main.rs) derives the account and binds the request to its seed. The [state model](recovery.py) reconstructs the request using the delegate's runtime code hash from state. If the [verifier](zk/host/src/lib.rs) accepts the proof, the model sets the recovered account's code to `0xef0101 || source`, where `source` is the authorized delegate address.
 
 ## Build and run fast tests
 
@@ -48,7 +48,7 @@ The EIP reports [prover measurements](../../EIPS/eip-8425.md#prover-measurements
 
 ## Assemble the recovery frame
 
-The example below uses the locally generated BIP-32 test vector 1. The sponsor checks the chain ID and target, approves payment in an earlier frame and inserts the decoded recovery frame last in the EIP-8141 transaction.
+The example below uses the locally generated BIP-32 test vector 1. The public request encodes `be32(chain_id) || target || be8(nonce) || source || code_hash || tag`. The sponsor checks the chain ID and target, approves payment in an earlier frame and inserts the decoded recovery frame last in the EIP-8141 transaction.
 
 ```sh
 python3 -m pip install 'rlp==4.1.0'
@@ -61,8 +61,11 @@ proof = Path("zk/vectors/bip32-vector-1-proof.bin").read_bytes()
 assert len(request) == 144 and int.from_bytes(request[:32], "big") == 1
 target = request[32:52]
 assert target.hex() == "29379f45f515c494483298225d1b347f73d1babf"
+nonce = request[52:60]
+source = request[60:80]
+tag = request[112:144]
 state_gas = (120 + 23) * 1_530  # New account and its first delegation at the draft's state-byte price.
-frame = [8, 0, target, [2_100_000, state_gas], 0, request[52:] + proof]
+frame = [8, 0, target, [2_100_000, state_gas], 0, nonce + source + tag + proof]
 Path("recover-frame.rlp").write_bytes(rlp.encode(frame))
 PY
 ```

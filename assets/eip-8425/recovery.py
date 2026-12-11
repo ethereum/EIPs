@@ -16,7 +16,7 @@ from typing import Callable, FrozenSet, Mapping, MutableMapping, Optional
 from eth_hash.auto import keccak
 
 
-REQUEST_PREFIX_BYTES = 92
+FRAME_HEADER_BYTES = 60
 PROOF_BYTES = 222_668
 SEED_PROOF_GAS = 2_000_000
 EMPTY_CODE_HASH = keccak(b"")
@@ -117,7 +117,7 @@ def recover(
         raise InvalidRecoveryFrame("RECOVER must be final, unbatched, with zero flags and value")
     if not context.recovery_active or target is None or len(target) != 20:
         raise InvalidRecoveryFrame("inactive recovery or invalid target")
-    if len(frame_data) != REQUEST_PREFIX_BYTES + PROOF_BYTES:
+    if len(frame_data) != FRAME_HEADER_BYTES + PROOF_BYTES:
         raise InvalidRecoveryFrame("invalid proof length")
     gas.charge(gas.access_cost(target))
     if target in context.protocol_verifiers:
@@ -126,14 +126,13 @@ def recover(
     if context.payer is None:
         raise RecoveryRevert("payment has not been approved")
 
-    nonce = int.from_bytes(frame_data[:8], "big")
+    nonce = frame_data[:8]
     source = frame_data[8:28]
-    code_hash = frame_data[28:60]
     account = accounts.get(target, Account())
     delegation = len(account.code) == 23 and account.code.startswith(b"\xef\x01\x00")
     if account.code and not delegation:
         raise RecoveryRevert("target already has regular or unsupported code")
-    if account.nonce != nonce:
+    if account.nonce != int.from_bytes(nonce, "big"):
         raise RecoveryRevert("target nonce changed")
     if (
         target in context.reserved_targets
@@ -156,12 +155,11 @@ def recover(
         or source in context.created_in_transaction
     ):
         raise RecoveryRevert("invalid source")
-    if source_account.code_hash != code_hash:
-        raise RecoveryRevert("source code hash changed")
 
     gas.charge(SEED_PROOF_GAS)
-    request = context.chain_id.to_bytes(32, "big") + target + frame_data[:REQUEST_PREFIX_BYTES]
-    if not verify_proof(request, frame_data[REQUEST_PREFIX_BYTES:]):
+    tag = frame_data[28:FRAME_HEADER_BYTES]
+    request = context.chain_id.to_bytes(32, "big") + target + nonce + source + source_account.code_hash + tag
+    if not verify_proof(request, frame_data[FRAME_HEADER_BYTES:]):
         raise RecoveryRevert("invalid seed proof")
 
     state_cost = 0
