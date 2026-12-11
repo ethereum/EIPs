@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="420" viewBox="0 0 760 420" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="760" height="420" fill="#ffffff"/>
+<line x1="78" x2="532" y1="356.0" y2="356.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="70" y="360.0" font-size="12" fill="#666666" text-anchor="end">0</text>
+<line x1="78" x2="532" y1="276.0" y2="276.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="70" y="280.0" font-size="12" fill="#666666" text-anchor="end">5,000</text>
+<line x1="78" x2="532" y1="196.0" y2="196.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="70" y="200.0" font-size="12" fill="#666666" text-anchor="end">10,000</text>
+<line x1="78" x2="532" y1="116.0" y2="116.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="70" y="120.0" font-size="12" fill="#666666" text-anchor="end">15,000</text>
+<line x1="78" x2="532" y1="36.0" y2="36.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="70" y="40.0" font-size="12" fill="#666666" text-anchor="end">20,000</text>
+<text x="78.0" y="376" font-size="12" fill="#666666" text-anchor="middle">0</text>
+<text x="191.5" y="376" font-size="12" fill="#666666" text-anchor="middle">0.0005</text>
+<text x="305.0" y="376" font-size="12" fill="#666666" text-anchor="middle">0.001</text>
+<text x="418.5" y="376" font-size="12" fill="#666666" text-anchor="middle">0.0015</text>
+<text x="532.0" y="376" font-size="12" fill="#666666" text-anchor="middle">0.002</text>
+<text x="305.0" y="402" font-size="12" fill="#666666" text-anchor="middle">Fee per request (ETH)</text>
+<text transform="translate(18 196.0) rotate(-90)" font-size="12" fill="#666666" text-anchor="middle">Total cost (ETH)</text>
+<line x1="191.5" x2="191.5" y1="36" y2="356" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="197.5" y="48" font-size="12" fill="#666666">current fee</text>
+<polyline points="78.0,273.3 100.7,261.5 123.4,249.7 191.5,214.3 305.0,155.3 532.0,37.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="78.0" cy="273.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="100.7" cy="261.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="123.4" cy="249.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="191.5" cy="214.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="305.0" cy="155.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="532.0" cy="37.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<polyline points="78.0,356.0 100.7,354.4 123.4,352.8 191.5,348.0 305.0,340.0 532.0,324.0" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 4"/>
+<circle cx="78.0" cy="356.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="100.7" cy="354.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="123.4" cy="352.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="191.5" cy="348.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="305.0" cy="340.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="532.0" cy="324.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<text x="544" y="31.4" font-size="12" fill="#191919">Attacker: delay every</text>
+<text x="544" y="46.4" font-size="12" fill="#191919">later registration 24 h</text>
+<text x="544" y="61.4" font-size="12" fill="#191919" font-weight="600">19,914</text>
+<text x="544" y="318.0" font-size="12" fill="#191919">Honest: fees of</text>
+<text x="544" y="333.0" font-size="12" fill="#191919">1M registrations</text>
+<text x="544" y="348.0" font-size="12" fill="#191919" font-weight="600">2,000</text>
+<text x="86.0" y="293.3" font-size="12" fill="#191919" text-anchor="start" font-weight="600">5,168</text>
+<text x="191.5" y="202.3" font-size="12" fill="#191919" text-anchor="middle" font-weight="600">8,854</text>
+<text x="191.5" y="336.0" font-size="12" fill="#191919" text-anchor="middle" font-weight="600">500</text>
+<text x="78" y="22" font-size="12" fill="#666666">Gas price 1.1 gwei (0.1 base + 1 priority). Attack runs before activation.</text>
+</svg>
