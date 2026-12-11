@@ -36,8 +36,7 @@ stops on code that breaks it.  The looser rule -- no loop changes the
 depth, every subroutine changes it by the same amount -- also admits
 paths that meet at different depths and then run on to a halt; a
 translator would place the items such code reads on each edge into
-it, once per execution.  Nor do they take a jump into a CALLDEST.
-The kernels do neither.
+it, once per execution.  No program here does that.
 
 What is NOT counted here: validation and translation are one-time
 costs — validation at deploy (measured in EIP-8337's native-cost/
@@ -168,31 +167,57 @@ class Notes:
         self.const = {}           # pc of a PUSH -> its value
         self.folded = set()       # PUSHes consumed by a following branch
         self.dests = set()        # jump destinations
+        self.enter = {}           # (from pc, CALLDEST pc) -> offset there:
+                                  # a jump or a fall into a subroutine;
+                                  # from pc is None at the start of code
         self.callsite = {}        # pc of CALLSUB -> dest
 
 
 def annotate(code):
     """One traversal of trusted-valid code; raises on anything outside
-    the translator's subset (which would still be valid EIP-7979)."""
+    the translator's subset (which would still be valid EIP-7979).
+
+    A jump or a fall into a CALLDEST that is not a loop to the
+    subroutine's own entry enters that subroutine without a return
+    address: its RETURNSUB returns to the caller of the subroutine
+    control came from, so that one's net stack effect is the offset
+    at the entry plus the entered one's.  Each is recorded in
+    `enter`.  A subroutine's inputs are the items it needs below its
+    base, and those its callees and the subroutines it enters need
+    beyond what it has for them: the last loop carries them up."""
     n = Notes()
     pending = {}                       # entry -> [(ret_pc, offset, caller)]
-    work = [(0, 0, OUTER, None)]
+    linked = {}                        # entry -> [(entry that enters it, offset)]
+    parents = {}                       # entry -> [(caller or enterer, offset)]
+    work = [(0, 0, OUTER, None, None)]
 
     def resolve(e, v):
-        assert n.net.get(e, v) == v, "net conflict in valid code?"
-        if e in n.net:
-            return
-        n.net[e] = v
-        for ret_pc, off, caller in pending.pop(e, ()):
-            work.append((ret_pc, off + v, caller, None))
+        settle = [(e, v)]
+        while settle:
+            e, v = settle.pop()
+            assert n.net.get(e, v) == v, "net conflict in valid code?"
+            if e in n.net:
+                continue
+            n.net[e] = v
+            for ret_pc, off, caller in pending.pop(e, ()):
+                work.append((ret_pc, off + v, caller, None, None))
+            for parent, d in linked.get(e, ()):
+                settle.append((parent, d + v))
 
     while work:
-        pc, off, entry, push = work.pop()
+        pc, off, entry, push, src = work.pop()
         if pc >= len(code):
             continue                              # implicit STOP
         op = code[pc]
         if op == CALLDEST and (entry != pc or off != 0):
-            raise NotImplementedError("jump or fall into CALLDEST")
+            assert n.enter.setdefault((src, pc), off) == off
+            n.inputs.setdefault(pc, 0)
+            n.maxh.setdefault(pc, 0)
+            parents.setdefault(pc, []).append((entry, off))
+            linked.setdefault(pc, []).append((entry, off))
+            if pc in n.net:
+                resolve(entry, off + n.net[pc])
+            off, entry = 0, pc
         if pc in n.offset:
             assert n.offset[pc] == off and n.entry[pc] == entry
             continue
@@ -209,31 +234,52 @@ def annotate(code):
         if PUSH0 <= op <= PUSH32:
             v = int.from_bytes(code[pc + 1:nxt], "big")
             n.const[pc] = v
-            work.append((nxt, off, entry, (pc, v)))
+            work.append((nxt, off, entry, (pc, v), pc))
         elif op == CALLSUB:
             assert push is not None
-            src, dest = push
-            n.folded.add(src)
+            _, dest = push
+            n.folded.add(push[0])
             n.callsite[pc] = dest
             n.inputs.setdefault(dest, 0)
             n.maxh.setdefault(dest, 0)
-            work.append((dest, 0, dest, None))
+            parents.setdefault(dest, []).append((entry, off))
+            work.append((dest, 0, dest, None, None))
             if dest in n.net:
-                work.append((nxt, off + n.net[dest], entry, None))
+                work.append((nxt, off + n.net[dest], entry, None, pc))
             else:
                 pending.setdefault(dest, []).append((nxt, off, entry))
         elif op == RETURNSUB:
             resolve(entry, off)
         elif op in (JUMP, JUMPI):
             assert push is not None
-            src, dest = push
-            n.folded.add(src)
+            _, dest = push
+            n.folded.add(push[0])
             n.dests.add(dest)
-            work.append((dest, off, entry, None))
+            work.append((dest, off, entry, None, pc))
             if op == JUMPI:
-                work.append((nxt, off, entry, None))
+                work.append((nxt, off, entry, None, pc))
         elif not term:
-            work.append((nxt, off, entry, None))
+            work.append((nxt, off, entry, None, pc))
+
+    # a return point is reached from its CALLSUB: say so, for a fall
+    # from one into a CALLDEST
+    for pc, dest in n.callsite.items():
+        nxt = pc + 1
+        if nxt < len(code) and code[nxt] == CALLDEST and \
+                (None, nxt) in n.enter and n.net.get(dest) is not None:
+            off = n.enter.pop((None, nxt))
+            assert n.enter.setdefault((pc, nxt), off) == off
+
+    # demand: what a subroutine needs below its base, less what its
+    # caller or enterer has there for it, the caller needs in turn
+    queue = [e for e in n.inputs if n.inputs[e]]
+    while queue:
+        e = queue.pop()
+        for parent, d in parents.get(e, ()):
+            need = n.inputs[e] - d
+            if need > n.inputs.get(parent, 0):
+                n.inputs[parent] = need
+                queue.append(parent)
     return n
 
 
@@ -252,6 +298,9 @@ class Translator:
         self.asm = []
         self.uniq = 0
         self.careful = False      # emitting the careful copies
+        pcs = sorted(self.n.offset)   # the instruction just before each
+        self.before = {q: p for p, q in zip(pcs, pcs[1:])
+                       if p + size_of(code, p) == q}
 
     def L(self, hint):
         self.uniq += 1
@@ -286,11 +335,16 @@ class Translator:
             if pc in n.dests and op != CALLDEST:
                 self.label(self.here(pc))
             if op == CALLDEST:
+                src = self.falls_in(pc)
+                if src is not False:
+                    self.enter(src, pc)
                 if self.careful:
                     self.label(f"C{pc}")
+                    self.label(f"K{pc}")
                 else:
                     self.label(f"F{pc}")
                     self.prologue(pc)   # to C{pc} if the frame may not fit
+                    self.label(f"L{pc}")
             if pc in self.gas:
                 if self.careful:
                     self.fits(self.need[pc])
@@ -302,6 +356,49 @@ class Translator:
     def here(self, dest):
         """The label of a jump destination, in the copy being emitted."""
         return f"{'K' if self.careful else 'L'}{dest}"
+
+    def falls_in(self, pc):
+        """The instruction that falls into the CALLDEST at pc from
+        another subroutine, in the copy being emitted: its pc, None
+        for the start of the code, or False."""
+        n, src = self.n, self.before.get(pc)
+        if pc == 0 and (None, 0) in n.enter:
+            return False if self.careful else None
+        if src is None or (src, pc) not in n.enter or \
+                self.code[src] == JUMP:
+            return False
+        if self.careful and n.entry[src] is OUTER:
+            return False
+        return src
+
+    def enter(self, src, dest):
+        """Enter the subroutine at dest from the instruction at src, with
+        no return address (annotate).  k items of this frame lie beneath
+        the arguments.  If dest never returns they are dead, though
+        still on the stack: slide the arguments down and jump.  If it
+        returns and k is 0 this frame is its frame: jump.  Otherwise
+        the k items stay beneath its results as this subroutine's own,
+        so there is work to do after it: call it -- the return stack is
+        no deeper for a jump, so the call is not counted -- and return.
+        Around any cycle of subroutines that return, k is 0, so only
+        plain jumps can loop."""
+        n = self.n
+        off = n.enter[(src, dest)]
+        e = OUTER if src is None else n.entry[src]
+        i, net = n.inputs[dest], n.net.get(dest)
+        k = n.inputs[e] + off - i
+        assert k >= 0
+        if net is not None and k:
+            assert e is not OUTER
+            self.e("addi s1, s1, -1")
+            self.call_emit(dest, k, i, net)
+            self.e("addi s1, s1, 1")
+            self.epilogue()
+            return
+        if k:
+            self.slide(k, i)
+        self.room(dest)                 # to K{dest} if it may not fit
+        self.e(f"j L{dest}")
 
     def gas_check(self, amount):
         """Charge a basic block's gas: two instructions per block —
@@ -358,10 +455,19 @@ class Translator:
             pass
         elif op == JUMP:
             dest = self.branch_dest(pc)
-            self.e(f"j {self.here(dest)}")
+            if (pc, dest) in n.enter:
+                self.enter(pc, dest)
+            else:
+                self.e(f"j {self.here(dest)}")
         elif op == JUMPI:
             dest = self.branch_dest(pc)
-            self.jumpi(b + h, self.here(dest))
+            if (pc, dest) in n.enter:
+                skip = self.L("stay")
+                self.jumpi(b + h, skip, taken=False)
+                self.enter(pc, dest)
+                self.label(skip)
+            else:
+                self.jumpi(b + h, self.here(dest))
         elif op == CALLSUB:
             self.call(pc)
         elif op == RETURNSUB:
@@ -445,6 +551,20 @@ class Translate64(Translator):
         start of the frame."""
         self.e(f"li t6, {1024 - need}", "bgtu s0, t6, __trap_ovf")
 
+    def room(self, pc):
+        """To the careful copy of the subroutine at pc if its frame may
+        not fit here."""
+        n = self.n
+        self.e(f"li t6, {1024 - (n.inputs[pc] + n.maxh[pc])}",
+               f"bgtu s0, t6, K{pc}")
+
+    def slide(self, k, i):
+        """The top i items down over the k beneath them, which stay on
+        the stack."""
+        for j in range(i):
+            self.e(f"mv {self.r(j)}, {self.r(k + j)}")
+        self.e(f"addi s0, s0, {k}")
+
     def epilogue(self):
         self.e("ld ra, 0(sp)", "addi sp, sp, 8", "addi s1, s1, -1", "ret")
 
@@ -458,9 +578,9 @@ class Translate64(Translator):
         a, bd = self.r(at - 1), self.r(at - 1 - depth)
         self.e(f"mv t6, {a}", f"mv {a}, {bd}", f"mv {bd}, t6")
 
-    def jumpi(self, at, label):
+    def jumpi(self, at, label, taken=True):
         # dest folded; condition is the next item down
-        self.e(f"bnez {self.r(at - 2)}, {label}")
+        self.e(f"{'bnez' if taken else 'beqz'} {self.r(at - 2)}, {label}")
 
     def cdsize(self, at):
         self.e("la t6, CALLDATA_LEN", f"ld {self.r(at)}, 0(t6)")
@@ -610,6 +730,14 @@ class Translate256(Translator):
         self.e(f"li t6, {32 * need}", "add t6, s0, t6",
                "bgtu t6, s2, __trap_ovf")
 
+    def room(self, pc):
+        n = self.n
+        self.e(f"li t6, {32 * (n.inputs[pc] + n.maxh[pc])}",
+               "add t6, s0, t6", f"bgtu t6, s2, K{pc}")
+
+    def slide(self, k, i):
+        self.e(f"addi s0, s0, {32 * k}")
+
     def epilogue(self):
         self.e("ld ra, 0(sp)", "addi sp, sp, 8", "addi s1, s1, -1", "ret")
 
@@ -653,9 +781,9 @@ class Translate256(Translator):
         for limb in range(1, 4):
             self.e(f"ld t6, {self.at(at, limb)}", f"or {into}, {into}, t6")
 
-    def jumpi(self, at, label):
+    def jumpi(self, at, label, taken=True):
         self.or_slot(at - 2, "t0")
-        self.e(f"bnez t0, {label}")
+        self.e(f"{'bnez' if taken else 'beqz'} t0, {label}")
 
     def cdsize(self, at):
         self.e("la t6, CALLDATA_LEN", "ld t0, 0(t6)")

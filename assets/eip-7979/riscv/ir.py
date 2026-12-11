@@ -31,7 +31,7 @@ from jit import (annotate, block_need, evm_gas, INFO, TWIN_OF, size_of,
 
 OPS = ("GAS LI MV XCHG ADD SUB MUL DIV MOD LT GT SLT SGT EQ ISZERO "
        "AND OR XOR NOT SHL SHR CDLOAD CDSIZE MLOAD MSTORE "
-       "J BNZ CALL RET RETURNDATA REVERT STOP").split()
+       "J BNZ CALL RET RETURNDATA REVERT STOP ENTER BNZENTER").split()
 OP = {name: i for i, name in enumerate(OPS)}
 
 # EVM opcode -> IR op, for the arithmetic both widths share.
@@ -75,8 +75,16 @@ class IRGen:
                 leaders.add(pc + size_of(code, pc))
         need = block_need(code, n)    # the stack each block must have
         gas_at = None                 # ir index of the open block's GAS op
+        before = {q: p for p, q in zip(pcs, pcs[1:])
+                  if p + size_of(code, p) == q}
         for pc in pcs:
             op = code[pc]
+            src = before.get(pc)
+            if op == CALLDEST and src is not None and \
+                    (src, pc) in n.enter and code[src] != JUMP:
+                k = self.beneath(src, pc)     # a fall into a subroutine
+                if k:
+                    self.emit("ENTER", k, imm=("pc", pc))
             if pc in leaders:
                 self.at_ir[pc] = len(self.out)
                 self.emit("GAS", need[pc])
@@ -121,9 +129,19 @@ class IRGen:
             else:                      # dest, top, next: in-place at next
                 self.emit(name, h - 2, h - 1, h - 2)
         elif op == JUMP:
-            self.emit("J", imm=("pc", self.dest(pc)))
+            dest = self.dest(pc)
+            k = self.beneath(pc, dest)
+            if k:
+                self.emit("ENTER", k, imm=("pc", dest))
+            else:
+                self.emit("J", imm=("pc", dest))
         elif op == JUMPI:
-            self.emit("BNZ", h - 2, imm=("pc", self.dest(pc)))
+            dest = self.dest(pc)
+            k = self.beneath(pc, dest)
+            if k:
+                self.emit("BNZENTER", h - 2, k, imm=("pc", dest))
+            else:
+                self.emit("BNZ", h - 2, imm=("pc", dest))
         elif op == CALLSUB:
             dest = n.callsite[pc]
             i = n.inputs[dest]
@@ -140,6 +158,20 @@ class IRGen:
             self.emit("STOP")
         else:
             raise NotImplementedError(f"opcode {op:#x} in the IR subset")
+
+    def beneath(self, src, dest):
+        """The items of this frame that lie beneath the arguments when
+        the instruction at src enters the subroutine at dest without
+        a call (jit.py, annotate); 0 for any other transfer.  Frames
+        here are bases into one array, and a return restores the base
+        from the return stack, so entering is a jump with the base
+        moved up: ENTER adds the items to the base and to what the
+        pending return will take off."""
+        n = self.n
+        if (src, dest) not in n.enter:
+            return 0
+        return n.inputs[n.entry[src]] + n.enter[(src, dest)] \
+            - n.inputs[dest]
 
     def dest(self, pc):
         for back in range(1, 34):

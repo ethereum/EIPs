@@ -18,8 +18,7 @@ import aot                                          # noqa: E402
 import jit                                          # noqa: E402
 import stream                                       # noqa: E402
 import harness as H                                 # noqa: E402
-from compile import compile_yul                     # noqa: E402
-from evm64 import compile_yul64                     # noqa: E402
+from evm64 import compile_yul, compile_yul64        # noqa: E402
 from run7979 import execute                         # noqa: E402
 
 TREE = """
@@ -85,13 +84,13 @@ def outcomes(c256, c64, calldata):
         "interp/64": H.build("lt_j", c64, calldata),
         "ir/256": H.build("lt_r", c256, calldata, ir_width=256),
         "ir/64": H.build("lt_s", c64, calldata, ir_width=64),
-        "jit/256": H.build("lt_a", c256, calldata,
+        "naive/256": H.build("lt_a", c256, calldata,
                            jit.Translate256(c256).translate()),
-        "jit/64": H.build("lt_b", c64, calldata,
+        "naive/64": H.build("lt_b", c64, calldata,
                           jit.Translate64(c64).translate()),
-        "stream/64": H.build("lt_s", c64, calldata,
+        "jit, no loop table/64": H.build("lt_s", c64, calldata,
                              stream.Stream64(c64).translate()),
-        "table/64": H.build("lt_t", c64, calldata, stream.Stream64(
+        "jit/64": H.build("lt_t", c64, calldata, stream.Stream64(
             c64, stream.loop_table(c64)).translate()),
         "aot/256": H.build("lt_c", c256, calldata,
                            aot.Translate256(c256).translate()),

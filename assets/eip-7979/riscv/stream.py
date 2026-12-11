@@ -295,6 +295,8 @@ class Stream64(Opt64):
         next if control falls into it."""
         self.seen, self.final = {}, {}
         self.vs = dict(self.vs) if self.vs is not None else None
+        if block[0] == 0 and self.code[0] == CALLDEST:
+            self.arrive(0)               # the code begins in a subroutine
         for pc in block:
             self.activate(pc)
             self.step(pc)
