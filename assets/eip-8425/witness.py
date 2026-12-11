@@ -39,16 +39,16 @@ def parse_path(path):
     return children
 
 
-def encode_seed_witness(seed, path, chain_id, nonce, source, code_hash):
+def encode_seed_witness(seed, path, chain_id, nonce, source):
     if not 16 <= len(seed) <= 64:
         raise ValueError("expected a 16- to 64-byte BIP-32 seed")
     children = parse_path(path)
     if not (0 <= chain_id < 2**256 and 0 <= nonce < 2**64):
         raise ValueError("chain ID or nonce out of range")
-    if len(source) != 20 or len(code_hash) != 32:
-        raise ValueError("expected a 20-byte source address and 32-byte code hash")
+    if len(source) != 20:
+        raise ValueError("expected a 20-byte source address")
     indices = b"".join(child.to_bytes(4, "big") for child in children)
-    context = chain_id.to_bytes(32, "big") + nonce.to_bytes(8, "big") + source + code_hash
+    context = chain_id.to_bytes(32, "big") + nonce.to_bytes(8, "big") + source
     return bytes((len(seed), len(children))) + seed + indices + context
 
 
@@ -57,7 +57,6 @@ def main():
     parser.add_argument("--chain-id", type=int, required=True)
     parser.add_argument("--nonce", type=int, required=True)
     parser.add_argument("--source", required=True, help="deployed wallet delegate address, hex")
-    parser.add_argument("--code-hash", required=True, help="Keccak-256 of the delegate's runtime code, hex")
     parser.add_argument("--path", required=True, help="wallet's full BIP-32 path, e.g. m/0'/1")
     parser.add_argument("--raw-seed", action="store_true", help="prompt for the original BIP-32 seed in hex")
     args = parser.parse_args()
@@ -65,7 +64,6 @@ def main():
         parser.error("pipe the private witness directly to the local prover")
     try:
         source = hex_bytes(args.source, 20)
-        code_hash = hex_bytes(args.code_hash, 32)
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             if args.raw_seed:
@@ -74,7 +72,7 @@ def main():
                 mnemonic = getpass.getpass("BIP-39 mnemonic: ")
                 passphrase = getpass.getpass("BIP-39 passphrase (empty if unused): ")
                 seed = mnemonic_seed(mnemonic, passphrase)
-        witness = encode_seed_witness(seed, args.path, args.chain_id, args.nonce, source, code_hash)
+        witness = encode_seed_witness(seed, args.path, args.chain_id, args.nonce, source)
     except getpass.GetPassWarning:
         parser.error("a terminal with hidden input is required to enter the seed or mnemonic")
     except ValueError as err:

@@ -31,15 +31,15 @@ SPONSOR = b"\x22" * 20
 DELEGATION = b"\xef\x01\x00" + b"\x33" * 20
 RECOVERED_DELEGATION = b"\xef\x01\x01" + SOURCE
 CODE = b"\x00"  # The test delegate's runtime is one STOP byte.
-TAG = bytes.fromhex("a34052ff5d058c8e2a6bb8f638641423bdbff31fb29b2877f9d544abe75ce5b4")
+TAG = bytes.fromhex("7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4")
 NONCE = bytes(8)
 FRAME_HEADER = NONCE + SOURCE + TAG
 UNVERIFIED_FRAME = FRAME_HEADER + bytes(PROOF_BYTES)
 CONTEXT = Context(chain_id=1, recovery_active=True, payer=SPONSOR)
 SOURCE_ACCOUNT = Account(nonce=1, code=CODE, storage={1: 100})
-WITNESS_CONTEXT = CONTEXT.chain_id.to_bytes(32, "big") + NONCE + SOURCE + keccak(CODE)
-REQUEST = WITNESS_CONTEXT[:32] + ACCOUNT + WITNESS_CONTEXT[32:] + TAG
-CLAIM_DIGEST = bytes.fromhex("401b6bf495637c89d5fa0aa5d4a0298275bcc9d24b1e69d49a3ad604f3bf13ec")
+WITNESS_CONTEXT = CONTEXT.chain_id.to_bytes(32, "big") + NONCE + SOURCE
+REQUEST = CONTEXT.chain_id.to_bytes(32, "big") + ACCOUNT + FRAME_HEADER
+CLAIM_DIGEST = bytes.fromhex("88479d5f2a1d05a532d995fa18c4ab0e1725ef0543572b3ebb9f4d7ecbbaf8f6")
 ZK_DIR = Path(__file__).resolve().parent / "zk"
 
 
@@ -63,7 +63,7 @@ class WalletInputTests(unittest.TestCase):
         tag = hmac.digest(seed, intent, "sha256")
         self.assertEqual(tag, TAG)
         self.assertEqual(keccak(intent + tag).hex(),
-                         "f16c3a4aca62304b9e922848a695fbbb4433020c161d5d7e18ce966da916c9ad")
+                         "1ae6dba4f2a351f05a7145a3138abd1f3f1f307b49bd6ddf7cc8fc957a0e61c7")
 
     def test_bip39_passphrase(self):
         words = " ".join(["abandon"] * 11 + ["about"])
@@ -77,7 +77,7 @@ class WalletInputTests(unittest.TestCase):
     def test_witness_cli_requires_path(self):
         result = subprocess.run(
             [sys.executable, ZK_DIR.parent / "witness.py", "--chain-id", "1", "--nonce", "0",
-             "--source", SOURCE.hex(), "--code-hash", keccak(CODE).hex()],
+             "--source", SOURCE.hex()],
             stdin=subprocess.DEVNULL, capture_output=True, start_new_session=True,
         )
         self.assertEqual(result.returncode, 2)
@@ -88,7 +88,7 @@ class WalletInputTests(unittest.TestCase):
         seed = bytes(range(16))
 
         def encode(seed, path):
-            return encode_seed_witness(seed, path, 1, 0, SOURCE, keccak(CODE))
+            return encode_seed_witness(seed, path, 1, 0, SOURCE)
 
         self.assertEqual(encode(seed, "m"), bytes([16, 0]) + seed + WITNESS_CONTEXT)
         self.assertEqual(encode(seed, "m/0'/1"),
@@ -128,7 +128,7 @@ class EligibilityTests(unittest.TestCase):
             (True, ACCOUNT, FRAME_HEADER),
             (True, ACCOUNT, UNVERIFIED_FRAME[:-1]),
             (True, ACCOUNT, UNVERIFIED_FRAME + b"x"),
-            (True, ACCOUNT, REQUEST[52:] + bytes(PROOF_BYTES)),  # Old frame with an explicit code hash.
+            (True, ACCOUNT, NONCE + SOURCE + keccak(CODE) + TAG + bytes(PROOF_BYTES)),  # Old 92-byte header.
         ):
             with self.subTest(active=active, length=len(data), target=target):
                 state = {SOURCE: SOURCE_ACCOUNT}
@@ -222,24 +222,15 @@ class EligibilityTests(unittest.TestCase):
 
 
 class StateTransitionTests(unittest.TestCase):
-    def test_source_hash_at_frame_entry(self):
-        target = Account(code=DELEGATION)
-        changed = {ACCOUNT: target, SOURCE: replace(SOURCE_ACCOUNT, code=b"\x01")}
-        gas = frame_gas()
-        verifier = Mock(return_value=False)
-        with self.assertRaisesRegex(RecoveryRevert, "invalid seed proof"):
-            recover(changed, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, gas, verifier)
-        expected_request = REQUEST[:80] + keccak(b"\x01") + TAG
-        verifier.assert_called_once_with(expected_request, bytes(PROOF_BYTES))
-        self.assertEqual(gas.execution, 3_000_000 - 3_000 - 3_100 - SEED_PROOF_GAS)
-        self.assertEqual(changed[ACCOUNT], target)
-
-        state = {ACCOUNT: target, SOURCE: SOURCE_ACCOUNT}
-        with patch("recovery.keccak", wraps=keccak) as hash_code:
-            recover(state, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, frame_gas(), Mock(return_value=True))
-        hash_code.assert_called_once_with(RECOVERED_DELEGATION)
-        self.assertEqual(state[ACCOUNT].code, RECOVERED_DELEGATION)
-        self.assertEqual(state[ACCOUNT].code_hash, keccak(RECOVERED_DELEGATION))
+    def test_request_binds_delegate_address(self):
+        for code in (CODE, b"\x01"):
+            with self.subTest(code=code):
+                state = {ACCOUNT: Account(code=DELEGATION), SOURCE: Account(code=code)}
+                verifier = Mock(return_value=True)
+                recover(state, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, frame_gas(), verifier)
+                verifier.assert_called_once_with(REQUEST, bytes(PROOF_BYTES))
+                self.assertEqual(state[ACCOUNT].code, RECOVERED_DELEGATION)
+                self.assertEqual(state[ACCOUNT].code_hash, keccak(RECOVERED_DELEGATION))
 
     def test_install_and_replay(self):
         for old, payer, expected_state_gas_left in (
@@ -326,20 +317,21 @@ class GeneratedProofTests(unittest.TestCase):
 
     def test_generated_proof_sets_delegate(self):
         self.assertEqual(self.request, REQUEST)
-        state = {SOURCE: SOURCE_ACCOUNT}
-        recover(state, CONTEXT, ACCOUNT, FRAME_HEADER + self.proof, frame_gas())
-        self.assertEqual(state[ACCOUNT], Account(code=RECOVERED_DELEGATION))
+        for code in (CODE, b"\x01"):
+            with self.subTest(code=code):
+                state = {SOURCE: replace(SOURCE_ACCOUNT, code=code)}
+                recover(state, CONTEXT, ACCOUNT, FRAME_HEADER + self.proof, frame_gas())
+                self.assertEqual(state[ACCOUNT], Account(code=RECOVERED_DELEGATION))
 
     def test_bad_proof_or_statement_reverts(self):
-        for chain_id, source, code, tag, proof in (
-            (2, SOURCE, CODE, TAG, self.proof),
-            (1, b"\x12" * 20, CODE, TAG, self.proof),
-            (1, SOURCE, b"\x01", TAG, self.proof),
-            (1, SOURCE, CODE, bytes(32), self.proof),
-            (1, SOURCE, CODE, TAG, self.proof[:-4] + bytes([self.proof[-4] ^ 1]) + self.proof[-3:]),
+        for chain_id, source, tag, proof in (
+            (2, SOURCE, TAG, self.proof),
+            (1, b"\x12" * 20, TAG, self.proof),
+            (1, SOURCE, bytes(32), self.proof),
+            (1, SOURCE, TAG, self.proof[:-4] + bytes([self.proof[-4] ^ 1]) + self.proof[-3:]),
         ):
-            with self.subTest(chain_id=chain_id, source=source, code=code, tag=tag):
-                state = {source: replace(SOURCE_ACCOUNT, code=code)}
+            with self.subTest(chain_id=chain_id, source=source, tag=tag):
+                state = {source: SOURCE_ACCOUNT}
                 data = NONCE + source + tag + proof
                 gas = replace(frame_gas(), warm_addresses=frozenset([SPONSOR]))
                 with self.assertRaises(RecoveryRevert):

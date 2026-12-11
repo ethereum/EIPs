@@ -66,10 +66,10 @@ class Account:
     balance: int = 0
     code: bytes = b""
     storage: Mapping[int, int] = field(default_factory=dict)
-    code_hash: bytes = field(init=False)
 
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "code_hash", keccak(self.code) if self.code else EMPTY_CODE_HASH)
+    @property
+    def code_hash(self) -> bytes:
+        return keccak(self.code) if self.code else EMPTY_CODE_HASH
 
 
 @dataclass(frozen=True)
@@ -126,13 +126,13 @@ def recover(
     if context.payer is None:
         raise RecoveryRevert("payment has not been approved")
 
-    nonce = frame_data[:8]
+    nonce = int.from_bytes(frame_data[:8], "big")
     source = frame_data[8:28]
     account = accounts.get(target, Account())
     delegation = len(account.code) == 23 and account.code.startswith(b"\xef\x01\x00")
     if account.code and not delegation:
         raise RecoveryRevert("target already has regular or unsupported code")
-    if account.nonce != int.from_bytes(nonce, "big"):
+    if account.nonce != nonce:
         raise RecoveryRevert("target nonce changed")
     if (
         target in context.reserved_targets
@@ -157,8 +157,7 @@ def recover(
         raise RecoveryRevert("invalid source")
 
     gas.charge(SEED_PROOF_GAS)
-    tag = frame_data[28:FRAME_HEADER_BYTES]
-    request = context.chain_id.to_bytes(32, "big") + target + nonce + source + source_account.code_hash + tag
+    request = context.chain_id.to_bytes(32, "big") + target + frame_data[:FRAME_HEADER_BYTES]
     if not verify_proof(request, frame_data[FRAME_HEADER_BYTES:]):
         raise RecoveryRevert("invalid seed proof")
 
