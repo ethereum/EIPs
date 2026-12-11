@@ -31,7 +31,7 @@ This file is the algorithm in readable form, over the opcode table of
 opcodes.py (Prague's instructions and this EIP's three) and without the
 header.  The definitive implementation is validation.py in the Bogota
 fork of the Ethereum execution specs (ethereum/execution-specs, PR
-3766): the same algorithm over that fork's full instruction set,
+4159): the same algorithm over that fork's full instruction set,
 EIP-8024's immediates included, behind the header, with the test suites
 of EIP-7979 and EIP-8337 filled against it.  This file is kept in step
 with it; where the two differ, the execution specs are right.
