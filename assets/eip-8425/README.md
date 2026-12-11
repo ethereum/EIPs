@@ -1,6 +1,6 @@
 # EIP-8425 recovery proof
 
-Run these commands from `assets/eip-8425`. The [guest](zk/guest/src/main.rs) derives the account and binds the request to its seed. The [verifier](zk/host/src/lib.rs) checks the proof and the [state model](recovery.py) installs the authorized code.
+Run these commands from `assets/eip-8425`. The [guest](zk/guest/src/main.rs) derives the account and binds the request to its seed. The [verifier](zk/host/src/lib.rs) checks the proof. The [state model](recovery.py) checks the delegate's runtime code hash and sets the recovered account's code to `0xef0101 || source`, where `source` is the authorized delegate address.
 
 ## Build and run fast tests
 
@@ -61,7 +61,8 @@ proof = Path("zk/vectors/bip32-vector-1-proof.bin").read_bytes()
 assert len(request) == 144 and int.from_bytes(request[:32], "big") == 1
 target = request[32:52]
 assert target.hex() == "29379f45f515c494483298225d1b347f73d1babf"
-frame = [7, 0, target, [2_100_000, 183_600], 0, request[52:] + proof]
+state_gas = (120 + 23) * 1_530  # New account and its first delegation at the draft's state-byte price.
+frame = [8, 0, target, [2_100_000, state_gas], 0, request[52:] + proof]
 Path("recover-frame.rlp").write_bytes(rlp.encode(frame))
 PY
 ```

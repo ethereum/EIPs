@@ -2,14 +2,14 @@
 
 The enclosing client validates ordinary EIP-8141 transaction authorization and
 journals access lists and frame receipts. Fork-specific gas prices and warmth
-at frame entry are inputs, and the enclosing client supplies the active fork's
-protocol verifier addresses in Context.protocol_verifiers.
+at frame entry are inputs. The enclosing client supplies the active fork's
+precompiles, system contracts and protocol verifiers.
 """
 
 import os
 import subprocess
 import tempfile
-from dataclasses import InitVar, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, FrozenSet, Mapping, MutableMapping, Optional
 
@@ -46,6 +46,7 @@ class FrameGas:
     cold_access: int
     account_write: int
     create_account_state: int
+    create_delegation_state: int
     warm_addresses: FrozenSet[bytes] = frozenset()
 
     def charge(self, execution: int, state: int = 0) -> None:
@@ -66,25 +67,20 @@ class Account:
     code: bytes = b""
     storage: Mapping[int, int] = field(default_factory=dict)
     code_hash: bytes = field(init=False)
-    code_from: InitVar[Optional["Account"]] = None
 
-    def __post_init__(self, code_from: Optional["Account"]) -> None:
-        if code_from is None:
-            code_hash = keccak(self.code) if self.code else EMPTY_CODE_HASH
-        else:
-            object.__setattr__(self, "code", code_from.code)
-            code_hash = code_from.code_hash
-        object.__setattr__(self, "code_hash", code_hash)
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "code_hash", keccak(self.code) if self.code else EMPTY_CODE_HASH)
 
 
 @dataclass(frozen=True)
 class Context:
     chain_id: int
-    recovery_active: bool  # Both the freeze and the recovery rules are active.
+    recovery_active: bool  # Signature retirement and seed recovery are both active.
     payer: Optional[bytes]  # Set by an earlier successful payment approval.
-    reserved_targets: FrozenSet[bytes] = frozenset()  # Precompiles and system contracts.
+    reserved_targets: FrozenSet[bytes] = frozenset()  # System contracts called during block processing.
     created_in_transaction: FrozenSet[bytes] = frozenset()  # Contract creations.
     protocol_verifiers: FrozenSet[bytes] = frozenset()  # EIP-8141 protocol verifiers.
+    precompiles: FrozenSet[bytes] = frozenset()  # Active precompiles of the fork.
 
 
 def verify_seed_proof(request: bytes, proof: bytes) -> bool:
@@ -139,16 +135,22 @@ def recover(
         raise RecoveryRevert("target already has regular or unsupported code")
     if account.nonce != nonce:
         raise RecoveryRevert("target nonce changed")
-    if target in context.reserved_targets or target in context.created_in_transaction:
+    if (
+        target in context.reserved_targets
+        or target in context.precompiles
+        or target in context.created_in_transaction
+    ):
         raise RecoveryRevert("ineligible target")
 
-    # Target was warmed at frame entry. SETCODEFROM also charges its fixed
-    # source validation cost even when the source is invalid.
+    # The source is the proposed delegate. The target was warmed at frame entry.
     source_access = gas.warm_access if source == target else gas.access_cost(source)
     gas.charge(source_access + gas.warm_access)
     source_account = accounts.get(source)
     if (
-        source_account is None
+        source == bytes(20)
+        or source in context.precompiles
+        or source in context.protocol_verifiers
+        or source_account is None
         or not source_account.code
         or source_account.code.startswith(b"\xef")
         or source in context.created_in_transaction
@@ -162,8 +164,11 @@ def recover(
     if not verify_proof(request, frame_data[REQUEST_PREFIX_BYTES:]):
         raise RecoveryRevert("invalid seed proof")
 
-    target_exists = account.nonce != 0 or account.balance != 0 or bool(account.code)
-    gas.charge(gas.warm_access + gas.account_write,
-               0 if target_exists else gas.create_account_state)
-    accounts[target] = replace(account, code_from=source_account)
+    state_cost = 0
+    if not account.code:
+        state_cost = gas.create_delegation_state
+        if account.nonce == 0 and account.balance == 0:
+            state_cost += gas.create_account_state
+    gas.charge(gas.account_write, state_cost)
+    accounts[target] = replace(account, code=b"\xef\x01\x01" + source)
     gas.warm_addresses = gas.warm_addresses.union((target, source))
