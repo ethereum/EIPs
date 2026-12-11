@@ -1,7 +1,7 @@
 ---
 title: Post-Quantum Consensus Without Aggregation
 description: Carry XMSS signatures in blocks directly by limiting attesters to the largest validators and a rotating sample of the rest
-author: TBD
+author: Francesco D'Amato (@fradamt)
 discussions-to: https://ethereum-magicians.org/t/the-fastest-path-to-pqai-consensus-pq-orbit/30718
 status: Draft
 type: Standards Track
