@@ -528,7 +528,10 @@ Not counted: validation and translation themselves.  Those are
 one-time costs — validation, IR translation and AOT translation at
 deploy, naive and JIT translation at first call, and those rows
 are measured as if cached.  The counts here are the recurring
-execution the network pays for.
+execution the network pays for.  `native-cost/` measures the one-time
+cost for the naive translator, 60 to 70 ns per byte of EVM code, and
+the size of what each compiler emits; its README says what that
+bears on.
 
 ## The prefix encoding
 
@@ -664,6 +667,8 @@ store loop writes the 32 bytes of each word one at a time.
     setup.sh     non-root toolchain from Ubuntu 22.04 debs; pins to 22.04
                  on other hosts so the counts reproduce
     zisk-setup.sh  builds ziskemu for the Zisk rows
+    native-cost/ the naive translator in C: what translating costs,
+                 and how big compiled code is
     evmone_run.cpp  runs one bytecode in evmone: the evmone rows
     evmone-setup.sh  builds evmone and evmone_run.cpp for RISC-V
     ethrex.py    runs one bytecode in ethrex's Zisk guest: the ethrex row
