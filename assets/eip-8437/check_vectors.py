@@ -2,8 +2,8 @@
 """Aggregate-only wire checks, not core execution or proof verification.
 
 Requires pycryptodome and rlp. --write refreshes the checked-in encoding vectors.
-Core encoding, identifiers and the native verifier address use the proof-frame
-fixture pinned in README.md; this is not a transaction-execution suite.
+Core encoding, identifiers and the native verifier address use the legacy fixture
+pinned in README.md; this is not an SSZ-conformance or transaction-execution suite.
 """
 import json
 import sys
@@ -337,7 +337,7 @@ def main():
     check_followup_cases(items, announcements, requested)
     check_proof_vectors()
     print(f"aggregate-only vectors passed; maximum announcement {len(rlp(maximum))} bytes; "
-          "proof fixture encoding checked, cryptographic verification not run")
+          "legacy transaction fixture only; SSZ conformance and cryptographic verification not run")
 
 
 def check_core_defined_dependencies(item):

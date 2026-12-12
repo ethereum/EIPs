@@ -1,6 +1,6 @@
-"""Pinned core fixture for EIP-8437 wire tests, not a core format specification.
+"""Legacy core fixture for EIP-8437 wire tests, not SSZ core conformance.
 
-transaction_id() uses EIP-8141's hash for complete forms and explicit test inputs for
+transaction_id() uses the pinned pre-SSZ hash for complete forms and test inputs for
 stripped forms. normalize() supplies the core draft's conversion. See README.md.
 No execution or proof checks are performed here.
 """
@@ -16,7 +16,7 @@ SYNTHETIC_FRAME_GAS = 100000
 PROOF = 4
 PROOF_COMMIT_FLAG = 8
 NATIVE_PROOF_BYTES = 7740
-# Test inputs only: stripped-proof witness_hash reconstruction is not specified.
+# Test inputs only: the legacy stripped form carries no proof commitment.
 FIXTURE_TRANSACTION_HASHES = {}
 
 def h(data):
