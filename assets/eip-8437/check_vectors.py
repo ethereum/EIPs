@@ -20,7 +20,7 @@ MAX_ANNOUNCEMENTS = 64
 MAX_ANNOUNCEMENT_BYTES = 6787
 MAX_REQUESTS = 32
 MAX_DEPENDENCY_PROOF_BYTES = 2**20
-# Sample capacity for boundary tests; EIP-8288's 87381 exceeds what a wrapper can hold.
+# Sample core capacity for boundary tests, not a transport constant.
 FIXTURE_MAX_AGGREGATED_DEPS = 256
 LEANVM_AGGREGATION_VERSION = 1
 
@@ -75,12 +75,12 @@ def check_request(request_id, requested, compact=0):
     assert len(set(requested)) == len(requested), "request duplicates"
 
 
-def check_shape(item):
+def check_shape(item, core_dependencies=dependencies):
     assert isinstance(item, list) and len(item) == 3, "wrapper fields"
     txs, deps, proof = item
     assert isinstance(txs, list) and txs, "wrapper transactions"
     assert isinstance(deps, list) and deps, "wrapper dependencies"
-    assert all(isinstance(d, bytes) and len(d) == 96 for d in deps), "dependency encoding"
+    assert all(isinstance(d, bytes) for d in deps), "dependency encoding"
     assert deps == sorted(set(deps)), "dependency order"
     assert len(deps) <= FIXTURE_MAX_AGGREGATED_DEPS, "aggregate capacity"
     assert isinstance(proof, bytes) and proof, "aggregate proof"
@@ -88,8 +88,9 @@ def check_shape(item):
     expected = set()
     for tx in txs:
         validate_aggregate_transaction(tx)
-        assert dependencies(tx), "uncovered transaction"
-        expected.update(dependencies(tx))
+        mapped = core_dependencies(tx)
+        assert mapped, "uncovered transaction"
+        expected.update(mapped)
     assert deps == sorted(expected), "dependency union"
     hashes = [transaction_id(tx) for tx in txs]
     assert hashes == sorted(set(hashes)), "transaction order"
@@ -182,6 +183,7 @@ def check_manifests(request_id, requested, announcements, reply):
 
 def main():
     items = [make_wrapper(), make_wrapper((2,), True)]
+    check_core_defined_dependencies(items[0])
     announcements = {announce(w)[1]: announce(w) for w in items}
     requested = list(announcements)
     vectors = {}
@@ -336,6 +338,29 @@ def main():
     check_proof_vectors()
     print(f"aggregate-only vectors passed; maximum announcement {len(rlp(maximum))} bytes; "
           "proof fixture encoding checked, cryptographic verification not run")
+
+
+def check_core_defined_dependencies(item):
+    # A test-only, self-delimiting codec exercises opaque, variable-length entries.
+    # It is not a proposed core encoding and no cryptographic proof binds it here.
+    claim = b"same claim"
+    entries = sorted({rlp([claim, len(proof), h(proof)])
+                      for proof in (b"a", b"b", b"a" * 256)})
+    assert len(entries) == 3 and len({len(d) for d in entries}) == 2
+    sample_core = lambda tx: entries
+    wrapper = [item[0], entries, item[2]]
+    check_shape(wrapper, sample_core)
+    deps_hash, _ = coverage(wrapper)
+    assert deps_hash == h(b"".join(entries))
+    assert deps_hash != h(rlp(entries))
+    check_announcements([announce(wrapper)])
+    expect_error("dependency union", check_shape,
+                 [item[0], entries[:1], item[2]], sample_core)
+    for invalid in (entries[::-1], entries + entries[-1:]):
+        expect_error("dependency order", check_shape,
+                     [item[0], invalid, item[2]], sample_core)
+    expect_error("dependency encoding", check_shape,
+                 [item[0], [[entries[0]]], item[2]], sample_core)
 
 
 def relay_eligible(admitted, pending, rejected, skipped=0, useful=True):
