@@ -2,33 +2,32 @@
 
 Two proposals, one experiment.  Validation of static control flow
 (validator.py in ../yul-compiler) proves every destination constant
-and every instruction at one static stack offset; that makes
-translation legal — to native code, or to a register intermediate code
-a client can interpret.  EVM64 adds instructions operating modulo
-2^64 — no modes, no prefixes, just opcodes, which validation covers
-for free as table entries under the fork rule.  The experiment
-measures each proposal alone and both together, on the same programs,
-at five deployable execution tiers and a sixth, an optimizing
-compiler, as the ceiling:
+and every instruction at one static stack offset; that makes it legal
+to translate the code — to machine code, or to a register code a
+client can interpret.  The proposed 64-bit opcodes, EVM64 below,
+operate modulo 2^64 — no modes, no prefixes, just opcodes, which
+validation covers for free as table entries under the fork rule.  The
+experiment measures each proposal without the other and both
+together, on the same programs, in each of these ways of running
+code:
 
-|                     | 256-bit words | 64-bit words |
-|---------------------|---------------|--------------|
-| **Interpreted bytecode** | status quo | EVM64 alone |
-| **Interpreted register IR** | validation alone: the deployable middle path | both, interpreted |
-| **Compiled, one pass, naive (JIT)** | validation alone | both |
-| **Compiled in a stream, a block at a time** | | both, with and without the loop table |
-| **Compiled at deploy, linear time (AOT)** | validation alone, every linear-time pass | both, every linear-time pass |
-| **Compiled by LLVM** | validation alone, optimized | both, optimized: the ceiling |
+| How the code runs | When the work is done | Rows |
+|---|---|---|
+| Interpreted | every run | `evmone`, `evmone/adv`, `ethrex`, `interp` |
+| Translated to a register code, then interpreted | once, at deploy | `ir` |
+| Naive compiler: each instruction by itself, from a template | as the code first runs, or at deploy; it is one pass | `naive` |
+| Streaming JIT: a block at a time, the stack kept in registers | as the code first runs, from small tables kept at deploy | `jit` |
+| LLVM at -O2 | apart from deploy, with no bound on compile time | `llvm` |
+| Hand-written C: the kernel itself in C, never EVM code | compiled beforehand | `c` |
 
-The JIT row translates each instruction by itself, from a template, in
-one pass over the bytecode.  The streaming row is what a streaming JIT
-emits when it translates a basic block at a time, as the code first
-runs, looking no further ahead than the end of the block in hand
-(`stream.py`).  The AOT row is what a client can do at deploy with
-time to spare: every optimization that is linear in the code, nothing
-superlinear, because deploy gas is linear in bytes (`aot-design.md`
-says which passes and why; `aot.py` is the translator).  Every
-translated row is measured as if cached.
+A row's name ends in the width of its words: `/256` is the EVM's own
+256 bits, and `/64` uses the 64-bit opcodes.  evmone and ethrex are
+real interpreters, running today's code, and the status quo: evmone
+in the instruction counts, ethrex's interpreter in the Zisk costs.
+`interp` is this harness's own interpreter.  Every other row runs
+code with EIP-7979's instructions, validated, but for the C, which
+runs no EVM code at all.  Every compiled row is measured as if its
+code were cached.
 
 The metric is executed RISC-V instructions, counted exactly by qemu.
 It is a proxy for proving cost in a RISC-V zkVM — the cost one zkVM
@@ -36,158 +35,199 @@ reports is given below — and a rough proxy for native throughput.
 
 ## Measured results
 
-Executed instructions, whole program, freestanding binaries (no libc,
-so the counts are pure).  One row per machine, one column per kernel;
-`table/64` is the streaming translator given the loop table.  The EIPs'
-tables name the rows they show by what they do: `jit` is "compiled
-naively", `table/64` "compiled just in time", `aot` "compiled ahead of
-time", `llvm` "LLVM -O2":
+Five rows carry the argument, and are the table of EIP-7979.  The
+counts are rounded.  In parentheses is each count's gain over evmone's
+Baseline interpreter, and the last column is the geometric mean of a
+row's gains, a crude mark of its merit:
 
-    VM            mul chain  call tree   xorshift     euclid  store and sum
-    interp/256      5957587    7570591    5334025    7986497        8853235
-    interp/64       4327243    7097747    4232681    6899424        6011850
-    ir/256          4131608    3736608    3850672    4842741        6322841
-    ir/64           1906171    2518171    2011212    2822284        2992324
-    jit/256         1315946    1119946    1158974    1412797        2214998
-    jit/64           120663     405663     147674     234222         453660
-    stream/64         45651      17151      36658     120147         363642
-    table/64          35654      15653      33660     113594         357646
-    aot/256          275841     114845     183852     329181         930855
-    aot/64            35624      15623      33630      66489         300614
-    llvm/256         305909      68394     201893     327732         990927
-    llvm/64           30600       8097      30602      70460         345639
+| | mul chain | call tree | xorshift | euclid | store and sum | state machine | fibonacci | geo mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **256-bit evmone Baseline** | 3.5M | 3.9M | 2.9M | 5.8M | 5.4M | 3.4M | 2.7M | **1.0x** |
+| **256-bit naive compiler** | 1.3M (2.7x) | 1.1M (3.5x) | 1.2M (2.5x) | 1.4M (4.1x) | 2.2M (2.4x) | 1.3M (2.6x) | 864K (3.2x) | **2.9x** |
+| **256-bit streaming JIT** | 415K (8.5x) | 55K (72x) | 628K (4.7x) | 264K (22x) | 715K (7.5x) | 186K (18x) | 277K (9.8x) | **14x** |
+| **64-bit streaming JIT** | 36K (99x) | 16K (251x) | 34K (87x) | 75K (77x) | 319K (17x) | 80K (43x) | 143K (19x) | **58x** |
+| **64-bit hand-written C** | 36K (99x) | 8K (487x) | 28K (106x) | 64K (91x) | 46K (118x) | 52K (66x) | 137K (20x) | **95x** |
 
-    ratio to interp/256
-    interp/256          1.0        1.0        1.0        1.0            1.0
-    interp/64           1.4        1.1        1.3        1.2            1.5
-    ir/256              1.4        2.0        1.4        1.6            1.4
-    ir/64               3.1        3.0        2.7        2.8            3.0
-    jit/256             4.5        6.8        4.6        5.7            4.0
-    jit/64             49.4       18.7       36.1       34.1           19.5
-    stream/64         130.5      441.4      145.5       66.5           24.3
-    table/64          167.1      483.7      158.5       70.3           24.8
-    aot/256            21.6       65.9       29.0       24.3            9.5
-    aot/64            167.2      484.6      158.6      120.1           29.5
-    llvm/256           19.5      110.7       26.4       24.4            8.9
-    llvm/64           194.7      935.0      174.3      113.3           25.6
+Every row, exactly: executed instructions, whole program, freestanding
+binaries (no libc, so the counts are pure); the evmone rows are taken
+as "The status quo" says, below.  One row per machine, one column per
+kernel:
 
-Five kernels, each a loop driven by a count from calldata, each
-exercising a different part of the machine: *mul chain*, the multiplier
-and the ALU on a dependent chain; *call tree*, calls and returns, seven
-of each per iteration; *xorshift*, the shifter and the logic unit;
-*euclid*, the divider in a data-dependent loop; *store and sum*, the
-memory unit alone.  Their code is below.  Five readings.  EVM64 alone
-buys 1.1–1.5x: under a bytecode interpreter, dispatch dominates and
-cheap arithmetic hardly matters.  The register IR — translated once at
-deploy under the validation proofs, then interpreted — buys 1.4–2.0x at
-256 bits and 2.7–3.1x composed with EVM64: this is the row for
-consensus clients that will never JIT, and it keeps one dispatch per
-operation, which is why it stops there.  Native code removes the
-dispatch too: 4.0–6.8x from validation alone, and 19–49x composed —
-far more than the product of the two, because a stack slot can live
-in a machine register only when its offset is static (validation)
-*and* its value fits the register (EVM64).  The proposals do not
-merely add; they compound.  And the AOT rows — the same code
-translated at deploy with every pass that is linear in it — come
-within 1.2x of the optimizing compiler, or under it, on four kernels
-of five at each width, and within 2x on the call tree; the streaming
-translator with its loop table does as well on three: most of what
-the ceiling shows is collectable without an optimizer.
+    VM          mul chain  call tree  xorshift   euclid  store and sum  state machine  fibonacci
+    evmone        3522604    3931969   2926637  5840640        5359766        3418625    2722208
+    evmone/adv    4242881    5835606   3517118  7314908        6389056        4561427    3750265
+    interp/256    4767567    7333571   4920005  7500717        7425193        6240325    5135098
+    interp/64     4327245    7097749   4235683  6899426        6011852        5647408    4873893
+    ir/256        3981584    3631584   3688644  4622583        6130805        4167748    2835528
+    ir/64         1906173    2518173   2011214  2822286        2992326        2296155    1855769
+    naive/256     1315948    1119948   1158976  1412799        2215000        1316355     863684
+    naive/64       120665     405665    147676   234224         453662         198476     233136
+    jit/256        415081      54920    627952   264257         714920         185742     277304
+    jit/64          35639      15642     33645    75498         318633          80309     142710
+    llvm/256       305911      68396    201895   327734         990929         226250     427118
+    llvm/64         30602       8099     30604    70462         345641          69457     251184
+    c/256          181227      16029    139036    75883          79034          59693     150860
+    c/64            35581       8082     27584    64450          45589          51760     137492
 
-The JIT translation is naive by construction — EVM stack shuffles
-become `mv` chains that a second look would coalesce — so its ratios
-are floors.  The last two rows are the ceiling: the same validated code
-through LLVM at -O2 (the LLVM row, below).  At 256 bits the optimizer
-buys 2.2x to 16x over the JIT, yet on four kernels of five it does
-not catch the naive translator at 64 bits: `llvm/256` trails `jit/64`
-by 1.4x to 2.5x everywhere but the call tree, where inlining dissolves
-the calls.  Width is worth more than the optimizer.  At 64 bits the
-ceiling is 26x to 935x over the baseline, 1.3x to 50x over the JIT,
-and 2.9x to 10x over the optimizer at 256 bits — the width's share at
-the ceiling, which is the compounding again.  The spread is the
-kernels': the optimizer sees through the call tree's calls entirely,
-and can do little about store and sum's memory.
+    ratio to evmone                                                                                 geo mean
+    evmone            1.0        1.0       1.0      1.0            1.0            1.0        1.0      1.0
+    evmone/adv        0.8        0.7       0.8      0.8            0.8            0.7        0.7      0.8
+    interp/256        0.7        0.5       0.6      0.8            0.7            0.5        0.5      0.6
+    interp/64         0.8        0.6       0.7      0.8            0.9            0.6        0.6      0.7
+    ir/256            0.9        1.1       0.8      1.3            0.9            0.8        1.0      0.9
+    ir/64             1.8        1.6       1.5      2.1            1.8            1.5        1.5      1.7
+    naive/256         2.7        3.5       2.5      4.1            2.4            2.6        3.2      2.9
+    naive/64         29.2        9.7      19.8     24.9           11.8           17.2       11.7     16.5
+    jit/256           8.5       71.6       4.7     22.1            7.5           18.4        9.8     13.6
+    jit/64           98.8      251.4      87.0     77.4           16.8           42.6       19.1     58.3
+    llvm/256         11.5       57.5      14.5     17.8            5.4           15.1        6.4     13.7
+    llvm/64         115.1      485.5      95.6     82.9           15.5           49.2       10.8     62.4
+    c/256            19.4      245.3      21.0     77.0           67.8           57.3       18.0     47.4
+    c/64             99.0      486.5     106.1     90.6          117.6           66.0       19.8     95.3
 
-The `stream/64` row reads the code once, a basic block at a time, and
-knows of what lies ahead only what validation already computed: the
-stack offset at each jump destination, and of each subroutine its
-inputs, its net stack effect and its deepest offset, kept from
-deploy.  With them it keeps a virtual stack within the block, so
-`PUSH`, `DUP`, `SWAP` and `POP` are renaming; folds constants into
-immediates; makes one branch of a compare and the `JUMPI` it feeds;
-charges gas once per block, testing it at subroutine entry, before a
-backward jump and before a halt; and translates a call to a
-subroutine of at most a hundred instructions that runs straight to its
-`RETURNSUB`, and that it has already seen, as the subroutine's own
-instructions.  Per iteration it is 9.1 instructions on the mul chain,
-11.4 on the call tree, 12.2 on xorshift, 120 on euclid and 121 on
-store and sum.  The `table/64` row is the same translator given a loop
-table — seven bytes a loop, and two more and the constant's own for
-each constant the loop keeps in a register, kept from deploy — that
-lets it charge a loop's gas once an
-iteration and load the loop's constants once: 7.1, 10.4, 11.2, 114
-and 119, the AOT's own figures on the first three.  The AOT is 1.7x
-ahead on euclid, where it inlines `gcd`, loop and all, which a
-streaming translator does not, and 1.2x ahead on store and sum.
-`stream_test.py` checks that, given the loop table, the streaming
-translator emits byte for byte what `opt.py`, a two-pass translator
-that finds the loops itself, emits.
+Seven kernels, each driven by a count from calldata, each exercising a
+different part of the machine: *mul chain*, the multiplier and the ALU
+on a dependent chain; *call tree*, calls and returns, seven of each
+per iteration; *xorshift*, the shifter and the logic unit; *euclid*,
+the divider in a data-dependent loop; *store and sum*, the memory unit
+alone; *state machine*, jumps between states that are subroutines;
+*fibonacci*, the recursion, whose calls cannot be compiled away.
+Their code is below.
 
-The `aot/64` row is the same code translated at deploy with every
-optimization that is linear in it: a virtual stack within each basic
-block, so `PUSH`, `DUP`, `SWAP` and `POP` emit nothing and an
-assignment computes straight into its variable's register; constants
-folded into immediates, into shifts, and into a small pool of
-registers a loop reads instead of reloading; a compare and the `JUMPI`
-it feeds fused into one branch; gas charged once per block, charged
-in the predecessor when every path must enter the block, and tested
-only at backward jumps and exits; memory operations inline; and calls
-that know they are safe — when the call graph is acyclic and the
-deepest path fits, the depth and height checks are decided at
-translation, a leaf keeps `ra`, a subroutine whose call sites agree
-on where its arguments sit gets that register base, so a call is
-`jal` and `ret` with nothing saved or moved, and a small subroutine
-whose calls are all inlined is inlined itself, on the caller's
-virtual stack.  Per iteration it is 7.1 instructions on the mul chain
-against the JIT's 24 and LLVM's 6.1; 11.2 on xorshift against 49 and
-10.2; 10.4 on the call tree against 270 and 5.4, the tree being one
-straight line of four `addi`s and a gas charge; 66 on euclid against
-234 and 70, under the optimizer, `gcd` inlined into its caller's loop;
-and 100 on store and sum against 151 and 115, under it again.  What
-separates the row from the ceiling on the mul chain and xorshift is
-one instruction an iteration, the gas test LLVM hoisted out of the
-loop; on the call tree, that LLVM reassociated `x + 1 + 1 + 1 + 1`
-into one add.
+**The status quo** is evmone 0.26.0, running each kernel's code as a
+compiler emits it today, the bytecode of the `interp/256` row.  Its
+Baseline interpreter has long been the steady baseline for EVM
+performance, and every ratio in the tables is taken to it.
 
-The `aot/256` row is validation alone, with the same passes at 256
-bits.  A slot lives in the frame in memory, as in the JIT, or in one
-of five four-register groups, or is a constant.  Within a block a
-value stays in the group that produced it until a group is needed or
-the block ends; a group loaded from or stored to a slot is a clean
-copy of it until either changes; the number of significant limbs of
-a value is tracked where it is known — a constant, a compare result,
-`i + 1` of a one-limb `i`, a product's factors — so the limb chains,
-the compares and the loads and stores skip limbs known to be zero, a
-one-limb constant makes a 256x64 product inline, and a compare
-branches straight from its limb ladder.  And across a loop, its
-variables — the slots below the header its body reads or writes,
-ranked by use — live in groups for the loop's extent, loaded by the
-reconcile that enters it and stored on the paths that leave it, two
-or three per loop, with inner loops served first.  Per iteration it
-is 55 instructions on the mul chain against the JIT's 263 and LLVM's
-61; 77 on the call tree against 747 and 46; 61 on xorshift against
-386 and 67; 329 on euclid against 1413 and 328; and 310 on store and
-sum against 738 and 330 — under the optimizer on three, level on
-euclid, and 1.7x on the call tree, where the reassociation is the
-difference.  And the width still dominates: `aot/64` beats `aot/256`
-by 3.1x to 7.7x, as `llvm/64` beats `llvm/256`.  The linear-time
-translator closes the gap to the optimizer at each width; nothing
-closes the gap between the widths.
+**The naive compiler** removes the dispatch and nothing else: 2.4x to
+4.1x over evmone at 256 bits.  It is naive by construction: at 256
+bits every value stays in memory, 32 bytes to a stack slot, and the
+EVM's stack shuffles become copies that a second look would remove.
+
+**The streaming JIT** takes that second look, a block at a time: 4.7x
+to 72x over evmone at 256 bits, and 1.8x to 20x over the naive
+compiler.  "The streaming JIT", below, says how.
+
+**The 64-bit instructions** then put the same JIT at 17x to 251x.
+Where a kernel's values fit 64 bits anyway, the instructions buy 1.9x
+to 3.5x over the JIT at 256 bits: the cost of asking, at each
+operation, whether they fit.  Where the values grow wide, on the mul
+chain and xorshift, they buy 12x and 19x, and the kernel computes its
+function modulo 2^64.
+
+**Hand-written C** is the kernel itself written in C (`kernels.c`):
+never EVM code, and no EVM memory, but the rules a chain would still
+impose, gas and a limit on the depth of calls, kept as these compilers
+keep them.  It is the ceiling.  At 64 bits the JIT is level with it on
+the mul chain and fibonacci, within 1.2x on xorshift and euclid, 1.6x
+behind on the state machine and 1.9x on the call tree, which the C
+compiler dissolves.  Store and sum is 7.0x behind: the C keeps 64-bit
+words in the machine's byte order, where the EVM code stores 32-byte
+big-endian words and pays for memory as it grows.  Most of what is
+left between compiled EVM code and C is the EVM's memory.
+
+The other rows are here for research.
+
+`c/256` is the C at 256 bits (`kernels256.c`).  Each kernel is written
+twice: as the 64-bit kernel with every operation that could pass 64
+bits tested, and in four limbs, where a run begins again if a test
+fails.  It is within 1.1x to 2.0x of the 64-bit C on the five kernels
+whose values fit, and 5.1x and 5.0x on the two where they do not.  The
+JIT at 256 bits is 1.8x to 4.5x behind it, and 9.0x on store and sum.
+
+`llvm` is the same validated code through LLVM at -O2 (the LLVM rows,
+below): not a ceiling, but a practical target that is hard to beat,
+within reach of chains that do not care about deploy time.  At 64
+bits it is ahead of the JIT by 1.1x to 1.2x on four kernels and 1.9x
+on the call tree, and behind it on store and sum and on fibonacci, by
+1.1x and 1.8x.  At 256 bits it is behind the JIT by 1.2x to 1.5x on five
+kernels and ahead on the mul chain and xorshift, by 1.4x and 3.1x: its
+arithmetic is four limbs wide always, and the JIT's only where the
+values are.
+
+`evmone/adv` is evmone's Advanced interpreter, which threads the code
+through a table of function pointers and checks gas and the stack
+once a block.  It executes 1.2x to 1.5x more instructions than
+Baseline on every kernel.  These are counts, not time: Advanced is
+tuned for speed on a CPU, and is an experiment still going on.
+
+`ir` is the code translated once at deploy to a register code and
+then interpreted.  It is level with evmone at 256 bits, 0.8x to 1.3x,
+and 1.5x to 2.1x ahead with EVM64.  It keeps one dispatch per
+operation, which is why it stops there.
+
+`interp` is this harness's own interpreter, which executes 1.3x to
+1.9x more than evmone's Baseline.  It is here because the 64-bit rows
+and the prefix table need one interpreter at both widths.  Under it
+EVM64 alone buys 1.0x to 1.2x: where dispatch dominates, cheap
+arithmetic hardly matters.  Under the naive compiler it buys 2.8x to
+11x, because a stack slot can live in a machine register only when its
+offset is static (validation) *and* its value fits the register
+(EVM64).  The proposals do not merely add; they compound.
+
+And where calls cannot be compiled away no row is far ahead.
+Fibonacci is the recursion, 5,167 calls for n = 17.  At 64 bits the
+JIT takes 28 instructions a call, the C 27, the naive compiler 45, and
+LLVM 49: its function for `fib` saves six registers, passes the three
+upper limbs of its 256-bit argument, which are zero, and returns its
+result through memory.  With recursion the two limits cannot be
+decided ahead of time, so every row tests them at each call.  The call
+tree's 251x is what calls cost when they can be dissolved; this is
+what they cost when they cannot.
+
+## The streaming JIT
+
+The JIT reads the code once, a basic block at a time (`stream.py`),
+and knows of what lies ahead only what was computed at deploy and
+kept with the code:
+
+- the stack offset at each jump destination;
+- of each subroutine its inputs, its net stack effect and its deepest
+  offset;
+- of each loop where it is and which constants it uses;
+- whether either stack can overflow at all, and where each
+  subroutine's frame can sit in the registers above its callers'.
+
+With them it keeps a virtual stack within the block, so `PUSH`, `DUP`,
+`SWAP` and `POP` are renaming; folds constants into immediates; makes
+one branch of a compare and the `JUMPI` it feeds; charges gas once per
+block, and a loop's gas once an iteration; reads and writes memory in
+line; and translates a call to a subroutine of at most a hundred
+instructions that runs straight to its `RETURNSUB`, and that it has
+already seen, as the subroutine's own instructions.  Where validation
+has shown that neither stack can overflow it tests no limit.  Where
+each frame has its own registers a call saves nothing, and a
+subroutine that calls nothing does not save its return address.
+
+At 64 bits every value is in a machine register.  Per iteration the
+JIT executes 7.1 instructions on the mul chain, 10.4 on the call tree
+and 11.2 on xorshift; 75 on euclid and 106 on store and sum; 14 for a
+step of the state machine, and 28 for a call of fibonacci.
+
+At 256 bits (`Opt256` in `opt.py`) it is the same compiler, emitting
+the same instructions on wider values.  A value that fits 64 bits is
+held in the machine register the 64-bit JIT would hold it in, and one
+bit of a flags register says so.  An operation tests the bits of its
+operands, runs as the machine's own instruction, and tests that its
+result still fits.  A wider value is held in memory, and an operation
+on one is a call to the 256-bit arithmetic the interpreter uses
+(`u256.c`); the call says whether its result fits, so a value returns
+to its register when it does.  The calls keep to the C convention, so
+nine of a frame's twenty registers can hold values across them, and a
+deeper frame keeps the rest in memory.  Per iteration the JIT executes
+83 instructions on the mul chain, 37 on the call tree and 209 on
+xorshift; 264 on euclid and 238 on store and sum; 32 for a step of
+the state machine, and 54 for a call of fibonacci.
+
+`opt.py` is the same compiler in two passes over the whole code.  It
+plans the loop tables, and `stream_test.py` checks that the JIT emits
+byte for byte what it emits, at both widths.
 
 ## The kernels
 
-Each kernel is a Yul program in the subset `../yul-compiler` compiles,
-driven by a count from calldata, returning one word.  The harness checks
+Each kernel but the state machine is a Yul program in the subset
+`../yul-compiler` compiles, driven by a count from calldata, returning
+one word.  The harness checks
 every cell's result against a Python oracle at the width in use: the
 64-bit cells compute the 64-bit function, the 256-bit cells the same
 instructions at 256 bits, which for the chain and xorshift is a 256-bit
@@ -246,7 +286,8 @@ n = 3000.
 
 **euclid** — the divider and a data-dependent loop: a remainder per
 step, a step count that depends on the data, and a subroutine call per
-pair.  The operands fit one limb, the 256-bit JIT's fast path.
+pair.  The operands fit one limb, the 256-bit naive compiler's fast
+path.
 n = 1000.
 
     {
@@ -284,6 +325,48 @@ cost of the EVM's memory model shows by itself.  n = 3000.
         }
     }
 
+**state machine** — jumps between states.  For each i from n down to
+1 it counts the steps of the 3n + 1 walk from i to 1, and returns
+their sum.  The walk is a machine of four states and a halt, each a
+subroutine that the one before jumps or falls into without a call;
+`HALT` returns to `START`'s caller.  A step is two states, a
+comparison, a shift or a multiply, and little else, so what is
+measured is the transfer from state to state.  The compiler makes
+every transfer between subroutines a call, so this kernel is assembled
+by hand (`asm.py`), as is its legacy form, in which the states are
+blocks and `HALT`'s return is a dynamic jump.  n = 150: 5,742 steps.
+
+           push0 calldataload push @RUN callsub
+           push0 mstore push 32 push0 return
+      RUN: calldest push 0 swap1                     ; total i
+     NEXT: jumpdest dup1 iszero push @DONE jumpi
+           dup1 push @START callsub                  ; steps of the walk from i
+           swap1 swap2 add swap1                     ; total + steps, i
+           push 1 swap1 sub push @NEXT jump          ; i - 1
+     DONE: jumpdest pop returnsub
+    START: calldest push 0                           ; n s, and on into TEST
+     TEST: calldest push 2 dup3 lt push @HALT jumpi   ; n s: done at 1
+           dup2 push 1 and push @ODD jumpi           ; odd?
+     EVEN: calldest swap1 push 1 shr                 ; n / 2
+           swap1 push 1 add push @TEST jump
+      ODD: calldest swap1 push 3 mul push 1 add      ; 3n + 1
+           swap1 push 1 add push @TEST jump
+     HALT: calldest swap1 pop returnsub              ; s, to START's caller
+
+**fibonacci** — calls that cannot be compiled away: the recursion.
+Each call makes two more and one addition, so there is nothing to
+measure but calling and returning, and no way to inline it.  n = 17:
+5,167 calls.
+
+    {
+        mstore(0, fib(calldataload(0)))
+        return(0, 32)
+        function fib(n) -> r {
+            if lt(n, 2) { r := n leave }
+            r := add(fib(sub(n, 1)), fib(sub(n, 2)))
+        }
+    }
+
 ## The cost in a zkVM
 
 The same binaries, built for the Zisk zkVM (Polygon's RV64IMA zkVM,
@@ -293,38 +376,53 @@ figure is Zisk's own cost for the run: the VARIABLE line of
 charges for each step, for the operation the step runs, and for each
 memory access by its width and alignment.
 
-    VM             mul chain   call tree    xorshift      euclid  store and sum
-    interp/256     453722339   566530838   406008919   596175243      677193547
-    interp/64      323182967   529929020   317467016   515423992      459531564
-    ir/256         336836901   307460935   315186147   389348124      509295895
-    ir/64          161721544   214512431   170016945   239029444      258999572
-    jit/256        104616691    84831966    92676378   106213423      167839442
-    jit/64           9173151    29420630    11317921    17378486       40414431
-    stream/64        4247242     1363721     3774764     9633186       34503040
-    table/64         3522449     1239366     3525909     9068287       34005330
-    aot/256         25203595     7807929    18922361    23708850       73401237
-    aot/64           3520153     1237070     3523613     5743998       29907868
-    llvm/256        27371981     4949912    20221622    23358267       83092358
-    llvm/64          3167016      755133     3334146     6667975       35006117
+    VM          mul chain  call tree   xorshift     euclid  store and sum  state machine  fibonacci
+    ethrex      108727363  156323892  133262705  184544407      162788073      149016725  125625787
+    interp/256  358358912  545827699  373760696  560779244      572886356      462959866  379551071
+    interp/64   323182967  529929020  317095016  515892340      459531564      419893205  362205947
+    ir/256      326635133  300319167  304168107  374248826      496273311      332931412  231789348
+    ir/64       161721544  214512431  170016945  239029444      258999572      192623748  157104982
+    naive/256   104616691   84831966   92676378  106213423      167839442       96153649   63777835
+    naive/64      9173151   29420630   11317921   17378486       40414431       14260896   16867247
+    jit/256      38249863    4414284   55720024   22797931       61818952       15316889   21030813
+    jit/64        3521165    1238383    3524625    6496497       31091225        6245109   10529626
+    llvm/256     27372053    4949984   20221622   23358339       83092430       15794767   29893701
+    llvm/64       3167088     755205    3334146    6668047       35006189        5720745   18782782
+    c/256        17843025    1348332   16003394    6674350        6364575        4518489   11441013
+    c/64          3581178     768019    3147189    5601881        3860072        3842375   10455333
 
-    ratio to interp/256
-    interp/256           1.0         1.0         1.0         1.0            1.0
-    interp/64            1.4         1.1         1.3         1.2            1.5
-    ir/256               1.3         1.8         1.3         1.5            1.3
-    ir/64                2.8         2.6         2.4         2.5            2.6
-    jit/256              4.3         6.7         4.4         5.6            4.0
-    jit/64              49.5        19.3        35.9        34.3           16.8
-    stream/64          106.8       415.4       107.6        61.9           19.6
-    table/64           128.8       457.1       115.2        65.7           19.9
-    aot/256             18.0        72.6        21.5        25.1            9.2
-    aot/64             128.9       458.0       115.2       103.8           22.6
-    llvm/256            16.6       114.5        20.1        25.5            8.1
-    llvm/64            143.3       750.2       121.8        89.4           19.3
+    ratio to ethrex                                                                                    geo mean
+    ethrex            1.0        1.0        1.0        1.0            1.0            1.0        1.0      1.0
+    interp/256        0.3        0.3        0.4        0.3            0.3            0.3        0.3      0.3
+    interp/64         0.3        0.3        0.4        0.4            0.4            0.4        0.3      0.4
+    ir/256            0.3        0.5        0.4        0.5            0.3            0.4        0.5      0.4
+    ir/64             0.7        0.7        0.8        0.8            0.6            0.8        0.8      0.7
+    naive/256         1.0        1.8        1.4        1.7            1.0            1.5        2.0      1.5
+    naive/64         11.9        5.3       11.8       10.6            4.0           10.4        7.4      8.2
+    jit/256           2.8       35.4        2.4        8.1            2.6            9.7        6.0      6.1
+    jit/64           30.9      126.2       37.8       28.4            5.2           23.9       11.9     25.1
+    llvm/256          4.0       31.6        6.6        7.9            2.0            9.4        4.2      6.5
+    llvm/64          34.3      207.0       40.0       27.7            4.7           26.0        6.7     25.2
+    c/256             6.1      115.9        8.3       27.6           25.6           33.0       11.0     20.5
+    c/64             30.4      203.5       42.3       32.9           42.2           38.8       12.0     40.2
+
+The first row is the status quo here: ethrex's interpreter, built for
+Zisk, on the same kernels ("The status quo", below).  This harness's
+own interpreter costs 2.8x to 3.5x as much.  Against ethrex the naive
+compiler at 256 bits is between 0.97x and 2.0x: ethrex does its
+256-bit arithmetic in Zisk's accelerators, and the compiled code does
+not.  The JIT at 256 bits is 2.4x to 35x cheaper than ethrex.  With
+the 64-bit instructions the naive compiler is 4.0x to 12x cheaper,
+the JIT 5.2x to 126x, and LLVM 4.7x to 207x.  The kernels written in
+C at 64 bits are 12x to 204x cheaper than ethrex; the JIT is between
+0.98x and 1.2x of them on four kernels, 1.6x on the call tree and the
+state machine, and 8.1x on store and sum.
 
 Outputs were verified in-VM (the UART echoes the returndata) and
 costs are deterministic across runs.  To reproduce: `sh zisk-setup.sh`
 builds `ziskemu` from the zisk repo at tag v1.4.0-alpha (the script
-says what it needs and why), then `python3 harness.py zisk`.  The
+says what it needs and why), then `python3 harness.py zisk`, with
+`RV_ETHREX` naming ethrex's guest for its row.  The
 binaries differ from the qemu ones in `zisk.ld`, `-DZISK`,
 `-mcmodel=medany` and `-march=rv64ima`, since Zisk does not decode
 compressed instructions by default: output through Zisk's UART, exit
@@ -333,85 +431,133 @@ used here, 1.4.0-alpha (64a1f16), was built with the prover's crates
 stubbed out to fit this sandbox's build limits; `ziskemu -X` does not
 use them.
 
+## The status quo
+
+The first rows of the tables are real interpreters, running each
+kernel as a compiler emits it today, its calls made of dynamic jumps:
+the bytecode of the `interp/256` row.
+
+evmone (v0.26.0) is the Ipsilon team's C++ interpreter.
+`evmone-setup.sh` builds it for RISC-V with `evmone_run.cpp`, a
+driver that runs one bytecode once, through EVMC, at the latest
+stable revision; `RV_EVMONE` names the binary.  A row's count is the
+instructions of that run less those of a run whose code is `STOP`:
+about 43,500, the C library's start-up, the driver and the creation
+of the VM.  It includes evmone's analysis of the code.  Each run's
+output is checked against the kernel's oracle, and its gas against
+`run7979.py`'s: they agree to the unit on every kernel.  Three
+cautions.  The compiler differs: evmone needs C++23, so it is built
+with clang 22, from the `ziglang` package, where the rest of the
+harness is built with gcc 11.  The binary is linked with a C library,
+where the others are freestanding, and qemu runs it with address-space
+randomization off; with it on, the start-up varies by a few tens of
+instructions.  And these are instruction counts, not time: the
+Advanced interpreter was designed for speed on a CPU, and that it
+executes more instructions than Baseline says nothing of how the two
+compare there.
+
+ethrex is the status quo of the Zisk table, evmone not being built
+for Zisk.  ethrex-guest is LambdaClass's stateless block validator
+for zkVMs; its EVM is a threaded interpreter that uses Zisk's
+accelerated 256-bit arithmetic.  Built with its `evm-test` feature,
+its Zisk guest runs one bare frame (`ethrex.py`); `RV_ETHREX` names
+the guest.  The row's cost is the run's VARIABLE cost less that of a
+frame whose code is `STOP`, 4.4M.  A bare frame has no calldata, so
+each kernel runs with its argument written into its code as a
+constant.  The hash of the result is checked against the oracle's,
+and the gas against `run7979.py`'s, to the unit.  The guest measured
+was built from ethrex's main branch of 1 December 2026 (6084404), by
+hand, with the flags `cargo-zisk` passes; `ethrex-setup.sh` gives the
+steps as ethrex's README does, and has not been run as written.
+
 ## What the counts include, and what they don't
 
-The interpreter cells pay everything a mainnet client pays: JUMPDEST
-analysis before the first instruction, a dynamic destination check at
-every jump, gas and stack bounds at every step, the charge for memory
-as it grows, 256-bit arithmetic in four 64-bit limbs, computed-goto
-dispatch (the respectable technique; the baseline must not be a
-strawman).  The translated cells still meter gas — per basic block,
-precomputed at translation, summing to the same charges as the
-baseline's per-op metering, and for memory where it is touched; the
-streaming and AOT cells move charges between blocks and test the
-counter only where gas could run out unnoticed, with the same sums
-on every path — and keep the runtime checks validation cannot retire,
-stack overflow and return-stack depth, with none per instruction.
-Depth is one compare per call.  For the stack the JIT and streaming
-translators also make one compare per call: does the subroutine's
-deepest path fit?  The path taken may need less, so a call that fails
-it is not halted.  It runs a second, careful copy of the subroutine,
-which asks of each basic block whether that block fits; a block
-entered is a block completed, so that is exactly the EVM's test of
-every push.  The AOT decides both limits at translation when the call
-graph is acyclic and its deepest paths fit, and otherwise asks of each
-block.  The register IR asks of each block always.  (What the
-optimizer makes of these checks is described below.)  Every cell runs
-out of gas exactly where the EVM does, the 64-bit instructions priced
-as their 256-bit twins: with the gas `run7979.py` says a program uses
-every cell completes, and with one less every cell traps
-(`gas_exact.py`).  And every cell stops a recursion exactly where the
-stack interpreter does, at either limit (`limits_test.py`).  Not
-present in any cell: state access and merklization.  The kernels
-touch no storage, so the table measures pure execution — the
-component these proposals change; on many real transactions storage
-dominates.
+This harness's interpreter cells pay everything a mainnet client
+pays: JUMPDEST analysis before the first instruction, a dynamic
+destination check at every jump, gas and stack bounds at every step,
+the charge for memory as it grows, 256-bit arithmetic in four 64-bit
+limbs, computed-goto dispatch.  The compiled cells still meter gas —
+per basic block, precomputed at translation, summing to the same
+charges as the interpreter's per-op metering, and for memory where it
+is touched; the JIT moves charges between blocks and tests the counter
+only where gas could run out unnoticed, with the same sums on every
+path — and keep the runtime checks validation cannot retire, stack
+overflow and return-stack depth, with none per instruction.
+
+Depth is one compare per call.  For the stack the compilers also make
+one compare per call: does the subroutine's deepest path fit?  The
+path taken may need less, so a call that fails it is not halted.  It
+runs a second, careful copy of the subroutine, which asks of each
+basic block whether that block fits; a block entered is a block
+completed, so that is exactly the EVM's test of every push.  The JIT
+makes neither test where validation has shown that neither stack can
+overflow: where the calls make no cycle, and the deepest chain of them
+fits both limits.  The register IR asks of each block always.  (What
+the optimizer makes of these checks is described below.)
+
+Every cell runs out of gas exactly where the EVM does, the 64-bit
+instructions priced as their 256-bit twins: with the gas `run7979.py`
+says a program uses every cell completes, and with one less every cell
+traps (`gas_exact.py`).  And every cell stops a recursion exactly
+where the stack interpreter does, at either limit (`limits_test.py`).
+A jump or a fall into a `CALLDEST` enters a subroutine without a call:
+no return address is pushed, and the return stack is no deeper.  Every
+compiler makes it a jump, unless items of the frame stay beneath the
+subroutine's arguments and it returns, when there is work to do after
+it and it is called, without counting the call (`naive.py`, `enter`);
+`enter_test.py` holds every cell to the same results, gas and limits
+on programs that do it.
+
+Not present in any cell: state access and merklization.  The kernels
+touch no storage, so the table measures pure execution — the component
+these proposals change; on many real transactions storage dominates.
 
 Not counted: validation and translation themselves.  Those are
-one-time costs — validation, IR translation and AOT translation at
-deploy, JIT and streaming translation at first call, and those rows
-are measured as if cached.  The counts here are the recurring
-execution the network pays for.
+one-time costs — validation and IR translation at deploy, compiling
+at first call or at deploy — and the compiled rows are measured as if
+cached.  The counts here are the recurring execution the network pays
+for.  `native-cost/` measures the one-time cost for the naive
+compiler, 60 to 70 ns per byte of EVM code, and the size of what each
+compiler emits; its README says what that bears on.
 
 ## The prefix encoding
 
 EIP-7937 encodes the same 64-bit instructions as `0xC0` followed by
 the twin's opcode; EIP-8442 encodes them as single-byte opcodes.
-`prefix_table.py` measures the two encodings against each other at
-four tiers.  The PREFIX64 build of interp.c adds one handler, a second
-dispatch on the byte after the prefix, and runs every interpreted cell
-of that table, so across the interpreted row the encoding is the only
-difference; the translators read prefixed code through `PrefixedCode`,
-which decodes each prefix at translation time.  Executed RISC-V
-instructions, exact; `/64p` is the prefixed encoding, `/64`
-single-byte:
+`prefix_table.py` measures the two encodings against each other in
+three ways of running code.  The PREFIX64 build of interp.c adds one
+handler, a second dispatch on the byte after the prefix, and runs
+every interpreted cell of that table, so across the interpreted row
+the encoding is the only difference; the translators read prefixed
+code through `PrefixedCode`, which decodes each prefix at translation
+time.  Executed RISC-V instructions, exact; `/64p` is the prefixed
+encoding, `/64` single-byte:
 
-    VM            mul chain  call tree   xorshift     euclid  store and sum
-    interp/256      6167633    7900637    5559082    8350393        9108302
-    interp/64p      4942423    7619927    4877912    7651086        6849153
-    interp/64       4542289    7427793    4445738    7265318        6272917
-    ir/256          4131608    3736608    3850672    4842741        6322841
-    ir/64p          1906171    2518171    2011212    2822284        2992324
-    ir/64           1906171    2518171    2011212    2822284        2992324
-    jit/256         1315946    1119946    1158974    1412797        2214998
-    jit/64p          120663     405663     147674     234222         453660
-    jit/64           120663     405663     147674     234222         453660
-    aot/256          275841     114845     183852     329181         930855
-    aot/64p           35624      15623      33630      66489         300614
-    aot/64            35624      15623      33630      66489         300614
+    VM          mul chain  call tree  xorshift   euclid  store and sum  state machine  fibonacci
+    interp/256    4957610    7651614   5109059  7842509        7653255        6404611    5336611
+    interp/64p    4917422    7607926   4862911  7626986        6816150        6218752    5359670
+    interp/64     4517288    7415792   4430737  7241218        6239914        5811544    5070240
+    ir/256        3981584    3631584   3688644  4622583        6130805        4167748    2835528
+    ir/64p        1906173    2518173   2011214  2822286        2992326        2296155    1855769
+    ir/64         1906173    2518173   2011214  2822286        2992326        2296155    1855769
+    naive/256     1315948    1119948   1158976  1412799        2215000        1316355     863684
+    naive/64p      120665     405665    147676   234224         453662         198476     233136
+    naive/64       120665     405665    147676   234224         453662         198476     233136
 
 The prefix costs 16 instructions per prefixed instruction under this
 interpreter — one more pass through the dispatch loop plus the
 handler — 3% of the call tree's interpreted total, 5% of euclid's,
-9% of the mul chain's and of store and sum's, 10% of xorshift's, and
-nothing after translation.  The code is a byte longer per 64-bit
+6% of fibonacci's, 7% of the state machine's, 9% of the mul chain's
+and of store and sum's, 10% of xorshift's, and nothing after
+translation.  The code is a byte longer per 64-bit
 instruction: 60 bytes against 53 for the mul chain, 127 against 120
 for the call tree, 91 against 80 for xorshift, 116 against 104 for
-euclid, 100 against 86 for store and sum.  The interpreted cells
+euclid, 100 against 86 for store and sum, 108 against 96 for the state
+machine, 73 against 66 for fibonacci.  The interpreted cells
 differ from the table above because the PREFIX64 build is a different
 binary; within this table every interpreted cell is one binary.
 
-## The LLVM row: an optimizing compiler
+## The LLVM rows: an optimizing compiler
 
 Mainnet clients cannot run an optimizing compiler at deploy: nothing
 in LLVM is bounded, and deposit gas is linear in bytes.  They can run
@@ -420,14 +566,16 @@ native with the rest of the client, by the people who ship it,
 reviewed like the rest of the client.  And a chain that does not pay
 for compile time — an L2 whose sequencer runs the binary while the
 fraud proof interprets the bytecode, a prover that establishes the
-binary once — can run it at deploy.  This row measures what it buys;
-the streaming and AOT rows measure how much of it a bounded translator
-collects.  `llvm.py` emits the validated code as LLVM IR from the same
-recovered facts jit.py spends: a stack slot is an alloca, a subroutine
+binary once — can run it at deploy.  These rows measure what it buys;
+the JIT rows measure how much of it a bounded compiler collects.
+`llvm.py` emits the validated code as LLVM IR from the same recovered
+facts naive.py spends: a stack slot is an alloca, a subroutine
 is a function, a jump is a branch, a 64-bit twin is an i64 operation
-on an i256 slot, trunc and zext.  Then `opt -O2` and `llc -O2` (LLVM
+on an i256 slot, trunc and zext.  Subroutines that jump or fall into
+one another are one function, the jumps branches within it, so the
+state machine is a loop.  Then `opt -O2` and `llc -O2` (LLVM
 15) for the same RISC-V target, linked against the same runtime,
-counted in the same qemu.  Gas is charged per block as in jit.py, and
+counted in the same qemu.  Gas is charged per block as in naive.py, and
 for memory as it grows.  Compilation is not counted; that is the
 point.
 
@@ -445,70 +593,134 @@ is about sixty instructions an iteration: a 256-bit multiply in
 carry across four limbs each.  Xorshift pays the same way for its
 shifts.  That is the whole of the gap between the two LLVM rows, and
 it is what EVM64 removes: not work the optimizer could have found,
-but work the instruction set required.
+but work the instruction set required.  It is also why the JIT is
+ahead of LLVM at 256 bits on the five kernels whose values fit 64
+bits.  The JIT asks, as the code runs, whether a value fits a
+register.  This front end gives LLVM 256-bit values and no way to
+ask.  At 256 bits it divides one limb by one limb, and traps on
+wider operands.
+
+What it did not do is make a call cheap where a call must be made.
+A subroutine is a function that takes the gas and its arguments, each
+argument a 256-bit value, and returns the gas and its frame.  On
+fibonacci, at 64 bits, the function for `fib` builds a frame of 144
+bytes, saves six registers, is passed the three upper limbs of its
+argument, which are zero, and returns the gas and its result through
+memory:
+49 instructions a call, against the naive compiler's 45.  An emitter that
+narrowed the calling convention as the optimizer narrows the
+arithmetic would do better; this one does not.
 
 The optimizer did not merge gas checks across blocks: it cannot know
 that out of gas is all or nothing within a frame.  The front end
-does, and the streaming and AOT rows do: one charge per straight-line
-run of blocks, one test per loop edge.  What is left in store and sum
+does, and the JIT does: one charge per straight-line run of blocks,
+one test per loop edge.  What is left in store and sum
 is byte order: most of its load loop reverses the loaded word from
 the EVM's big-endian memory into a little-endian register, and its
 store loop writes the 32 bytes of each word one at a time.
 
+## Testing
+
+Every program runs in every cell and every cell must produce the same
+result (the 64-bit cells modulo 2^64); the 256-bit cells are
+additionally checked against the pure-Python interpreter.  Beyond the
+kernels and the examples:
+
+- `gas_exact.py`: every cell completes with exactly the EVM's gas and
+  traps with one less.
+- `limits_test.py`: every cell stops a recursion where the interpreter
+  does, at either limit.
+- `enter_test.py`: the same three, on programs that jump or fall into
+  a `CALLDEST`.
+- `stream_test.py`: the JIT emits what its two-pass form emits.
+- `fuzz.py`: random programs, each run through every compiled cell
+  and the register code, and held to the interpreter's result and
+  exact gas.  `python3 fuzz.py 0 500` runs seeds 0 to 499.  A cell may
+  decline a program, and the run says how many it declined and why; it
+  may not get one wrong.  One more cell runs the 256-bit JIT with no
+  frame value in a machine register, to exercise that path.
+- `fuzz_cases.py`: the programs the fuzzer has found, reduced, each
+  with what was wrong.  `python3 fuzz.py regress` runs them.
+
 ## Files
 
     evm64.py     EVM64 opcode remap over the yul-compiler
-    jit.py       validated bytecode -> RISC-V assembly, each
-                 instruction from a template (both widths): the JIT row
-    stream.py    the streaming translator, a block at a time, from the
-                 tables kept at deploy, with or without the loop table
-                 (64 bits): the streaming rows
-    opt.py       the same translations in two passes, finding the loops
-                 itself; stream.py's oracle
+    asm.py       a small assembler, for the state machine and the
+                 programs of enter_test.py
+    naive.py     validated bytecode -> RISC-V assembly, each
+                 instruction from a template (both widths): the naive
+                 rows.  Also what every compiler here reads from
+                 validation
+    stream.py    the streaming JIT, a block at a time, from the tables
+                 kept at deploy (both widths): the jit rows.  The tests
+                 also run it without its loop table
+    opt.py       the same compiler in two passes, finding the loops
+                 itself: it plans the loop tables, and is stream.py's
+                 oracle.  Its last part is the 256-bit side
+    u256.h       256-bit arithmetic in four limbs, used by interp.c
+    u256.c       the same for the 256-bit JIT to call
     stream_test.py  stream.py against opt.py, byte for byte
-    aot.py       every linear-time pass, both widths: the AOT rows
-                 (`python3 aot.py euclid 256` prints the assembly)
-    aot-design.md  the AOT tier's design: each pass, why it is linear,
-                 what it should buy, and what it did
     ir.py        validated bytecode -> register IR (both widths)
-    llvm.py      validated bytecode -> LLVM IR (both widths), the LLVM row
-    interp.c     baseline bytecode interpreter, both widths
+    llvm.py      validated bytecode -> LLVM IR (both widths), the LLVM rows
+    interp.c     this harness's bytecode interpreter, both widths
     interp_ir.c  register-IR interpreter, block-level gas
     runtime.c    _start, syscalls, hex printer; keeps counts pure
     zisk.ld      linker script for the Zisk zkVM build
+    kernels.c    the kernels written in C, metered: the c/64 row
+    kernels256.c the same at 256 bits: the c/256 row
     harness.py   builds all cells, verifies agreement, counts
-    gas_exact.py every cell completes with exactly the EVM's gas and
-                 traps with one less
-    limits_test.py  every cell stops a recursion where the interpreter
-                 does, at either limit
-    prefix_table.py  the prefix encoding against single-byte, four tiers,
-                 printed in the same layout
+    gas_exact.py, limits_test.py, enter_test.py, fuzz.py,
+    fuzz_cases.py   as "Testing" says
+    prefix_table.py  the prefix encoding against single-byte, printed
+                 in the same layout
     setup.sh     non-root toolchain from Ubuntu 22.04 debs; pins to 22.04
                  on other hosts so the counts reproduce
     zisk-setup.sh  builds ziskemu for the Zisk rows
+    native-cost/ the naive compiler in C: what translating costs,
+                 and how big compiled code is
+    evmone_run.cpp  runs one bytecode in evmone: the evmone rows
+    evmone-setup.sh  builds evmone and evmone_run.cpp for RISC-V
+    ethrex.py    runs one bytecode in ethrex's Zisk guest: the ethrex row
+    ethrex-setup.sh  builds that guest
 
 Run `sh setup.sh` once, then `python3 harness.py` (or the phases
-`examples`, `counter`, `measure [substring]`, `zisk [substring]`),
-`python3 gas_exact.py`, `python3 limits_test.py`, `python3
-stream_test.py`, and `python3 prefix_table.py` for the prefix table.
-Every program runs in every cell and every cell must produce the same
-result (the 64-bit cells modulo 2^64); the 256-bit cells are
-additionally checked against the pure-Python interpreter, and the fast
-TB-log counter is checked against plain singlestep counting.  The LLVM
-cells are built when `llc` is present (setup.sh fetches LLVM 15;
-`RV_LLVM` points elsewhere); `python3 llvm.py xorshift 64` prints the
-IR it feeds LLVM.  The harness prints each table with one row per
-machine and one column per kernel, as above.
+`examples`, `counter`, `measure [substring]`, `zisk [substring]`;
+without `RV_EVMONE` and `RV_ETHREX` the tables lack those rows and
+take their ratios to `interp/256`), then the tests above, and
+`python3 prefix_table.py` for the prefix table.  The fast TB-log
+counter is checked against plain singlestep counting.  The LLVM cells
+are built when `llc` is present (setup.sh fetches LLVM 15; `RV_LLVM`
+points elsewhere); `python3 llvm.py xorshift 64` prints the IR it
+feeds LLVM.  The harness prints each table with one row per machine
+and one column per kernel, as above, and the geometric mean of each
+row's ratios.
 
 ## Caveats
 
 Placeholder opcodes throughout: the 64-bit twin of x in 0x01..0x1C is
 0xC0+x, CALLDATALOAD64/MLOAD64/MSTORE64 are 0xE0..0xE2, as in
-interp.c.  The translators raise on valid-but-unused EIP-7979
-patterns (a JUMP into a CALLDEST, reads below the caller's own
-arguments) and on opcodes the test programs never execute; the
-interpreter traps likewise.  They also rely on a stronger rule than
-balance: that the stack is as deep at each instruction however control
-arrives there, which every program here meets (jit.py says more).
+interp.c.
+
+The compilers take every valid pattern of control flow and stack use,
+as best we know: `enter_test.py` covers the ones the Yul compiler does
+not emit, and `fuzz.py` has run about a thousand random programs
+through them.  They do not take every valid program.  They implement
+the instructions the test programs execute, and none that touch state;
+the interpreter traps likewise.  At 64 bits the naive compiler and the
+JIT keep every slot of a frame in a register, and stop at a frame
+deeper than the registers they have.  The naive compiler charges a
+block's gas with one `addi`, and stops at a block that costs 2,048 gas
+or more.  A translation of about a megabyte outruns its branches.
+None takes top-level code whose deepest path alone would overflow the
+stack.  The register IR stops at a constant wider than it can hold,
+and the LLVM rows at 256 bits at a division of wide values.  They
+also rely on a stronger rule than balance: that the stack is as deep
+at each instruction however control arrives there, which every
+program here meets (`naive.py` says more).
+
+The programs in `fuzz_cases.py` are the faults the fuzzer has found,
+most of them in a compiler since removed.  Compilers with that
+history have others.
+
 Instruction count ignores memory hierarchy and branch prediction: it
 is the right proxy for zkVM cycles, a cruder one for wall clock.

@@ -153,6 +153,13 @@ static void divmod256(word *q, word *rem, const word *a, const word *b)
 
 #endif /* !WIDTH64 */
 
+static u64 __attribute__((noinline, cold)) entered(u64 base, unsigned *ret_k,
+                                                    u64 k)
+{
+    if (ret_k) *ret_k += (unsigned)k;
+    return base + k;
+}
+
 static u64 checked_index(u64 i)
 {
     if (i + 32 > MEM_SIZE) __rt_trap("memory out of range");
@@ -174,6 +181,7 @@ void evm_entry(void)
         [IR_CDLOAD] = &&op_cdload, [IR_CDSIZE] = &&op_cdsize,
         [IR_MLOAD] = &&op_mload, [IR_MSTORE] = &&op_mstore,
         [IR_J] = &&op_j, [IR_BNZ] = &&op_bnz, [IR_CALL] = &&op_call,
+        [IR_ENTER] = &&op_enter, [IR_BNZENTER] = &&op_bnzenter,
         [IR_RET] = &&op_ret, [IR_RETURNDATA] = &&op_returndata,
         [IR_REVERT] = &&op_revert, [IR_STOP] = &&op_stop,
     };
@@ -332,6 +340,19 @@ op_ret:    if (!rsp) __rt_trap("return stack underflow");
            rsp--;
            base -= ret_k[rsp];
            pc = ret_pc[rsp]; goto next;
+/* Entering a subroutine without a call: a jump, with the frame moved
+ * up over the items left beneath the arguments.  The return that is
+ * pending, if there is one, must take them off again. */
+/* Entering a subroutine without a call: a jump, with the frame moved
+ * up over the items left beneath the arguments.  The return that is
+ * pending, if there is one, must take them off again.  Rare, and kept
+ * out of line so that the common instructions are compiled as before. */
+op_enter:  base = entered(base, rsp ? &ret_k[rsp - 1] : 0, i->a);
+           pc = i->imm; goto next;
+op_bnzenter:
+           if (!IS_ZERO(A)) { base = entered(base, rsp ? &ret_k[rsp - 1] : 0, i->b);
+                             pc = i->imm; goto next; }
+           pc++; goto next;
 op_revert: __rt_revert();
 op_stop:   __rt_stop();
 }

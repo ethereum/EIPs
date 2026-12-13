@@ -29,21 +29,25 @@ ACCOUNT = bytes.fromhex("29379f45f515c494483298225d1b347f73d1babf")
 SOURCE = b"\x11" * 20
 SPONSOR = b"\x22" * 20
 DELEGATION = b"\xef\x01\x00" + b"\x33" * 20
-CODE = b"\x00"  # One STOP byte suffices to test code adoption.
-TAG = bytes.fromhex("a34052ff5d058c8e2a6bb8f638641423bdbff31fb29b2877f9d544abe75ce5b4")
-PREFIX = bytes(8) + SOURCE + keccak(CODE) + TAG
-UNVERIFIED_FRAME = PREFIX + bytes(PROOF_BYTES)
+RECOVERED_DELEGATION = b"\xef\x01\x01" + SOURCE
+CODE = b"\x00"  # The test delegate's runtime is one STOP byte.
+TAG = bytes.fromhex("7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4")
+NONCE = bytes(8)
+FRAME_HEADER = NONCE + SOURCE + TAG
+UNVERIFIED_FRAME = FRAME_HEADER + bytes(PROOF_BYTES)
 CONTEXT = Context(chain_id=1, recovery_active=True, payer=SPONSOR)
 SOURCE_ACCOUNT = Account(nonce=1, code=CODE, storage={1: 100})
-REQUEST = CONTEXT.chain_id.to_bytes(32, "big") + ACCOUNT + PREFIX
-CLAIM_DIGEST = bytes.fromhex("401b6bf495637c89d5fa0aa5d4a0298275bcc9d24b1e69d49a3ad604f3bf13ec")
+WITNESS_CONTEXT = CONTEXT.chain_id.to_bytes(32, "big") + NONCE + SOURCE
+REQUEST = CONTEXT.chain_id.to_bytes(32, "big") + ACCOUNT + FRAME_HEADER
+CLAIM_DIGEST = bytes.fromhex("88479d5f2a1d05a532d995fa18c4ab0e1725ef0543572b3ebb9f4d7ecbbaf8f6")
 ZK_DIR = Path(__file__).resolve().parent / "zk"
 
 
 def frame_gas():
     # Values supplied by the fork and frame for these tests.
-    return FrameGas(execution=3_000_000, state=100_000, warm_access=100,
-                    cold_access=3000, account_write=9000, create_account_state=50_000)
+    return FrameGas(execution=3_000_000, state=218_790, warm_access=100,
+                    cold_access=3000, account_write=9000, create_account_state=183_600,
+                    create_delegation_state=35_190)
 
 
 def unexpected_verification(request, proof):
@@ -54,12 +58,12 @@ class WalletInputTests(unittest.TestCase):
     def test_bip32_request_vector(self):
         seed = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
         path = bytes.fromhex("80000000 00000001")
-        self.assertEqual(vector_witness(), bytes([16, 2]) + seed + path + REQUEST[:32] + PREFIX[:60])
-        intent = b"EIP-8425/recover/v1" + REQUEST[:32] + ACCOUNT + PREFIX[:60]
+        self.assertEqual(vector_witness(), bytes([16, 2]) + seed + path + WITNESS_CONTEXT)
+        intent = b"EIP-8425/recover/v1" + REQUEST[:-len(TAG)]
         tag = hmac.digest(seed, intent, "sha256")
         self.assertEqual(tag, TAG)
         self.assertEqual(keccak(intent + tag).hex(),
-                         "f16c3a4aca62304b9e922848a695fbbb4433020c161d5d7e18ce966da916c9ad")
+                         "1ae6dba4f2a351f05a7145a3138abd1f3f1f307b49bd6ddf7cc8fc957a0e61c7")
 
     def test_bip39_passphrase(self):
         words = " ".join(["abandon"] * 11 + ["about"])
@@ -73,7 +77,7 @@ class WalletInputTests(unittest.TestCase):
     def test_witness_cli_requires_path(self):
         result = subprocess.run(
             [sys.executable, ZK_DIR.parent / "witness.py", "--chain-id", "1", "--nonce", "0",
-             "--source", SOURCE.hex(), "--code-hash", keccak(CODE).hex()],
+             "--source", SOURCE.hex()],
             stdin=subprocess.DEVNULL, capture_output=True, start_new_session=True,
         )
         self.assertEqual(result.returncode, 2)
@@ -82,17 +86,16 @@ class WalletInputTests(unittest.TestCase):
 
     def test_bip32_seed_and_path_encoding(self):
         seed = bytes(range(16))
-        context = REQUEST[:32] + PREFIX[:60]
 
         def encode(seed, path):
-            return encode_seed_witness(seed, path, 1, 0, SOURCE, keccak(CODE))
+            return encode_seed_witness(seed, path, 1, 0, SOURCE)
 
-        self.assertEqual(encode(seed, "m"), bytes([16, 0]) + seed + context)
+        self.assertEqual(encode(seed, "m"), bytes([16, 0]) + seed + WITNESS_CONTEXT)
         self.assertEqual(encode(seed, "m/0'/1"),
-                         bytes([16, 2]) + seed + bytes.fromhex("80000000 00000001") + context)
+                         bytes([16, 2]) + seed + bytes.fromhex("80000000 00000001") + WITNESS_CONTEXT)
         self.assertEqual(parse_path("m/2147483647/2147483647'"), [2**31 - 1, 2**32 - 1])
         self.assertEqual(encode(bytes(64), "m" + "/0" * 255),
-                         bytes([64, 255]) + bytes(64 + 4 * 255) + context)
+                         bytes([64, 255]) + bytes(64 + 4 * 255) + WITNESS_CONTEXT)
         for length in (15, 65):
             with self.subTest(length=length), self.assertRaises(ValueError):
                 encode(bytes(length), "m")
@@ -121,10 +124,11 @@ class EligibilityTests(unittest.TestCase):
             (False, ACCOUNT, UNVERIFIED_FRAME),
             (True, None, UNVERIFIED_FRAME),
             (True, ACCOUNT[1:], UNVERIFIED_FRAME),
-            (True, ACCOUNT, PREFIX[:-1]),
-            (True, ACCOUNT, PREFIX),
+            (True, ACCOUNT, FRAME_HEADER[:-1]),
+            (True, ACCOUNT, FRAME_HEADER),
             (True, ACCOUNT, UNVERIFIED_FRAME[:-1]),
             (True, ACCOUNT, UNVERIFIED_FRAME + b"x"),
+            (True, ACCOUNT, NONCE + SOURCE + keccak(CODE) + TAG + bytes(PROOF_BYTES)),  # Old 92-byte header.
         ):
             with self.subTest(active=active, length=len(data), target=target):
                 state = {SOURCE: SOURCE_ACCOUNT}
@@ -150,16 +154,20 @@ class EligibilityTests(unittest.TestCase):
     def test_ineligible_targets_and_sources(self):
         for reason, context, account, source in (
             ("already migrated", CONTEXT, Account(code=CODE), SOURCE_ACCOUNT),
+            ("ECDSA-disabled target", CONTEXT, Account(code=RECOVERED_DELEGATION), SOURCE_ACCOUNT),
             ("malformed delegation", CONTEXT, Account(code=DELEGATION + b"x"), SOURCE_ACCOUNT),
             ("nonce changed", CONTEXT, Account(nonce=1), SOURCE_ACCOUNT),
             ("no payer", replace(CONTEXT, payer=None), Account(), SOURCE_ACCOUNT),
             ("reserved", replace(CONTEXT, reserved_targets=frozenset([ACCOUNT])), Account(), SOURCE_ACCOUNT),
+            ("precompile target", replace(CONTEXT, precompiles=frozenset([ACCOUNT])), Account(), SOURCE_ACCOUNT),
             ("created target", replace(CONTEXT, created_in_transaction=frozenset([ACCOUNT])), Account(), SOURCE_ACCOUNT),
             ("created source", replace(CONTEXT, created_in_transaction=frozenset([SOURCE])), Account(), SOURCE_ACCOUNT),
+            ("precompile delegate", replace(CONTEXT, precompiles=frozenset([SOURCE])), Account(), SOURCE_ACCOUNT),
+            ("verifier delegate", replace(CONTEXT, protocol_verifiers=frozenset([SOURCE])), Account(), SOURCE_ACCOUNT),
             ("missing source", CONTEXT, Account(), None),
             ("empty source", CONTEXT, Account(), Account()),
             ("delegated source", CONTEXT, Account(), Account(code=DELEGATION)),
-            ("changed code hash", CONTEXT, Account(), Account(code=b"\x01")),
+            ("ECDSA-disabled delegate", CONTEXT, Account(), Account(code=RECOVERED_DELEGATION)),
         ):
             with self.subTest(reason):
                 state = {ACCOUNT: account}
@@ -170,6 +178,16 @@ class EligibilityTests(unittest.TestCase):
                     recover(state, context, ACCOUNT, UNVERIFIED_FRAME, frame_gas(),
                             unexpected_verification)
                 self.assertEqual(state, before)
+
+    def test_zero_delegate_with_code(self):
+        zero = bytes(20)
+        data = NONCE + zero + UNVERIFIED_FRAME[28:]
+        state = {zero: SOURCE_ACCOUNT}
+        gas = frame_gas()
+        with self.assertRaises(RecoveryRevert):
+            recover(state, CONTEXT, ACCOUNT, data, gas, unexpected_verification)
+        self.assertEqual(gas.execution, 3_000_000 - 3_000 - 3_100)
+        self.assertNotIn(ACCOUNT, state)
 
     def test_protocol_verifier_target_halts(self):
         for payer in (SPONSOR, None):
@@ -183,7 +201,7 @@ class EligibilityTests(unittest.TestCase):
                             unexpected_verification)
                 self.assertNotIsInstance(cm.exception, OutOfGas)
                 self.assertEqual(gas.execution, 0)
-                self.assertEqual(gas.state, 100_000)
+                self.assertEqual(gas.state, frame_gas().state)
                 self.assertEqual(gas.warm_addresses, {SPONSOR})
                 self.assertEqual(state, before)
 
@@ -204,27 +222,22 @@ class EligibilityTests(unittest.TestCase):
 
 
 class StateTransitionTests(unittest.TestCase):
-    def test_source_hash_at_frame_entry(self):
-        # An earlier frame tried to replace 0x01 with the authorized runtime.
-        target = Account(code=DELEGATION)
-        restored = {ACCOUNT: target, SOURCE: replace(SOURCE_ACCOUNT, code=b"\x01")}
-        self.assertEqual(restored[SOURCE].code_hash, keccak(b"\x01"))
-        with self.assertRaisesRegex(RecoveryRevert, "source code hash changed"):
-            recover(restored, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, frame_gas(), unexpected_verification)
-        self.assertEqual(restored[ACCOUNT], target)
-
-        adopted = {ACCOUNT: target, SOURCE: SOURCE_ACCOUNT}
-        with patch("recovery.keccak", side_effect=AssertionError("RECOVER rehashed account code")):
-            recover(adopted, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, frame_gas(), Mock(return_value=True))
-        self.assertEqual(adopted[ACCOUNT].code, CODE)
-        self.assertEqual(adopted[ACCOUNT].code_hash, keccak(CODE))
+    def test_request_binds_delegate_address(self):
+        for code in (CODE, b"\x01"):
+            with self.subTest(code=code):
+                state = {ACCOUNT: Account(code=DELEGATION), SOURCE: Account(code=code)}
+                verifier = Mock(return_value=True)
+                recover(state, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, frame_gas(), verifier)
+                verifier.assert_called_once_with(REQUEST, bytes(PROOF_BYTES))
+                self.assertEqual(state[ACCOUNT].code, RECOVERED_DELEGATION)
+                self.assertEqual(state[ACCOUNT].code_hash, keccak(RECOVERED_DELEGATION))
 
     def test_install_and_replay(self):
         for old, payer, expected_state_gas_left in (
-            (None, SPONSOR, 50_000),
-            (Account(), SPONSOR, 50_000),
-            (Account(balance=5), b"\x44" * 20, 100_000),
-            (Account(balance=10, code=DELEGATION, storage={1: 7}), SPONSOR, 100_000),
+            (None, SPONSOR, 0),
+            (Account(), SPONSOR, 0),
+            (Account(balance=5), b"\x44" * 20, 183_600),
+            (Account(nonce=4, balance=10, code=DELEGATION, storage={1: 7}), SPONSOR, 218_790),
         ):
             with self.subTest(old=old):
                 state = {SOURCE: SOURCE_ACCOUNT}
@@ -233,16 +246,19 @@ class StateTransitionTests(unittest.TestCase):
                 context = replace(CONTEXT, payer=payer)
                 gas = frame_gas()
                 verifier = Mock(return_value=True)
-                recover(state, context, ACCOUNT, UNVERIFIED_FRAME, gas, verifier)
-                verifier.assert_called_once_with(REQUEST, bytes(PROOF_BYTES))
-                self.assertEqual(state[ACCOUNT], replace(old or Account(), code=CODE))
+                account = old or Account()
+                nonce = account.nonce.to_bytes(8, "big")
+                data = nonce + UNVERIFIED_FRAME[8:]
+                recover(state, context, ACCOUNT, data, gas, verifier)
+                verifier.assert_called_once_with(REQUEST[:52] + nonce + REQUEST[60:], bytes(PROOF_BYTES))
+                self.assertEqual(state[ACCOUNT], replace(account, code=RECOVERED_DELEGATION))
                 self.assertEqual(state[SOURCE], SOURCE_ACCOUNT)
-                self.assertEqual(gas.execution, 3_000_000 - 6100 - SEED_PROOF_GAS - 9100)
+                self.assertEqual(gas.execution, 3_000_000 - 3_000 - 3_100 - SEED_PROOF_GAS - 9000)
                 self.assertEqual(gas.warm_addresses, {ACCOUNT, SOURCE})
                 self.assertEqual(gas.state, expected_state_gas_left)
                 before = state.copy()
                 with self.assertRaises(RecoveryRevert):
-                    recover(state, context, ACCOUNT, UNVERIFIED_FRAME, frame_gas(),
+                    recover(state, context, ACCOUNT, data, frame_gas(),
                             unexpected_verification)
                 self.assertEqual(state, before)
 
@@ -252,16 +268,30 @@ class StateTransitionTests(unittest.TestCase):
         with self.assertRaises(RecoveryRevert):
             recover(state, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, gas, Mock(return_value=False))
         self.assertEqual(state, {SOURCE: SOURCE_ACCOUNT})
-        self.assertEqual(gas.execution, 3_000_000 - 6100 - SEED_PROOF_GAS)
+        self.assertEqual(gas.execution, 3_000_000 - 3_000 - 3_100 - SEED_PROOF_GAS)
         self.assertEqual(gas.warm_addresses, {SPONSOR})
 
+    def test_switch_existing_delegate_at_exact_warm_cost(self):
+        state = {ACCOUNT: Account(code=b"\xef\x01\x00" + SOURCE), SOURCE: SOURCE_ACCOUNT}
+        gas = replace(frame_gas(), execution=SEED_PROOF_GAS + 100 + 200 + 9000,
+                      state=0, warm_addresses=frozenset((ACCOUNT, SOURCE)))
+        recover(state, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, gas, Mock(return_value=True))
+        self.assertEqual(state[ACCOUNT], Account(code=RECOVERED_DELEGATION))
+        self.assertEqual((gas.execution, gas.state), (0, 0))
+
     def test_installation_out_of_state_gas(self):
-        state = {SOURCE: SOURCE_ACCOUNT}
-        gas = replace(frame_gas(), state=0)
-        with self.assertRaises(OutOfGas):
-            recover(state, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, gas, Mock(return_value=True))
-        self.assertEqual(state, {SOURCE: SOURCE_ACCOUNT})
-        self.assertEqual(gas.execution, 0)
+        for old, budget in ((None, 218_789), (Account(balance=1), 35_189)):
+            with self.subTest(old=old):
+                state = {SOURCE: SOURCE_ACCOUNT}
+                if old is not None:
+                    state[ACCOUNT] = old
+                before = state.copy()
+                gas = replace(frame_gas(), state=budget)
+                with self.assertRaises(OutOfGas):
+                    recover(state, CONTEXT, ACCOUNT, UNVERIFIED_FRAME, gas, Mock(return_value=True))
+                self.assertEqual(state, before)
+                self.assertEqual(gas.execution, 0)
+                self.assertEqual(gas.warm_addresses, frozenset())
 
 
 class GeneratedProofTests(unittest.TestCase):
@@ -285,27 +315,30 @@ class GeneratedProofTests(unittest.TestCase):
         limbs = [word * from_montgomery % prime for word in raw_limbs]
         self.assertEqual(struct.pack("<16H", *limbs), CLAIM_DIGEST)
 
-    def test_generated_proof_installs_code(self):
+    def test_generated_proof_sets_delegate(self):
         self.assertEqual(self.request, REQUEST)
-        state = {SOURCE: SOURCE_ACCOUNT}
-        recover(state, CONTEXT, ACCOUNT, PREFIX + self.proof, frame_gas())
-        self.assertEqual(state[ACCOUNT], Account(code=CODE))
+        for code in (CODE, b"\x01"):
+            with self.subTest(code=code):
+                state = {SOURCE: replace(SOURCE_ACCOUNT, code=code)}
+                recover(state, CONTEXT, ACCOUNT, FRAME_HEADER + self.proof, frame_gas())
+                self.assertEqual(state[ACCOUNT], Account(code=RECOVERED_DELEGATION))
 
     def test_bad_proof_or_statement_reverts(self):
-        for chain_id, tag, proof in (
-            (2, TAG, self.proof),
-            (1, bytes(32), self.proof),
-            (1, TAG, self.proof[:-4] + bytes([self.proof[-4] ^ 1]) + self.proof[-3:]),
+        for chain_id, source, tag, proof in (
+            (2, SOURCE, TAG, self.proof),
+            (1, b"\x12" * 20, TAG, self.proof),
+            (1, SOURCE, bytes(32), self.proof),
+            (1, SOURCE, TAG, self.proof[:-4] + bytes([self.proof[-4] ^ 1]) + self.proof[-3:]),
         ):
-            with self.subTest(chain_id=chain_id, tag=tag, length=len(proof)):
-                state = {SOURCE: SOURCE_ACCOUNT}
-                data = PREFIX[:-32] + tag + proof
+            with self.subTest(chain_id=chain_id, source=source, tag=tag):
+                state = {source: SOURCE_ACCOUNT}
+                data = NONCE + source + tag + proof
                 gas = replace(frame_gas(), warm_addresses=frozenset([SPONSOR]))
                 with self.assertRaises(RecoveryRevert):
                     recover(state, replace(CONTEXT, chain_id=chain_id),
                             ACCOUNT, data, gas)
                 self.assertNotIn(ACCOUNT, state)
-                self.assertEqual(gas.execution, 3_000_000 - 6100 - SEED_PROOF_GAS)
+                self.assertEqual(gas.execution, 3_000_000 - 3_000 - 3_100 - SEED_PROOF_GAS)
                 self.assertEqual(gas.warm_addresses, {SPONSOR})
 
 

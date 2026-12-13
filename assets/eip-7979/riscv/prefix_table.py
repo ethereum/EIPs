@@ -1,5 +1,5 @@
 """EIP-7937's prefix encoding against EIP-8442's single-byte opcodes, at
-the four deployable tiers.
+three ways of running it.
 
 The same 64-bit instruction set is assembled two ways -- EIP-7937's
 prefix (0xC0, then the twin's opcode) and EIP-8442's single-byte opcodes
@@ -17,14 +17,14 @@ layout README.md uses.  Run after setup.sh:
     . /tmp/rvenv.sh; python3 prefix_table.py
 """
 import harness as H
-from harness import compile_yul, Translate64, Translate256, Aot64, Aot256
+from harness import compile_yul, Translate64, Translate256
 from evm64 import compile_yul64, compile_yul64_prefix, PrefixedCode
 
 # row name -> (tier, encoding); /64p is prefixed, /64 single-byte
 ROWS = ["interp/256", "interp/64p", "interp/64",
         "ir/256", "ir/64p", "ir/64",
-        "jit/256", "jit/64p", "jit/64",
-        "aot/256", "aot/64p", "aot/64"]
+        "naive/256", "naive/64p", "naive/64",
+        ]
 
 
 def build_cells(name, src, calldata):
@@ -40,18 +40,12 @@ def build_cells(name, src, calldata):
         "ir/256":     H.build(f"{t}_pr256", new256, calldata, ir_width=256),
         "ir/64p":     H.build(f"{t}_pr64p", new64p, calldata, ir_width=64),
         "ir/64":      H.build(f"{t}_pr64", new64, calldata, ir_width=64),
-        "jit/256":    H.build(f"{t}_pj256", new256, calldata,
+        "naive/256":    H.build(f"{t}_pj256", new256, calldata,
                               Translate256(new256).translate()),
-        "jit/64p":    H.build(f"{t}_pj64p", new64p, calldata,
+        "naive/64p":    H.build(f"{t}_pj64p", new64p, calldata,
                               Translate64(new64p).translate()),
-        "jit/64":     H.build(f"{t}_pj64", new64, calldata,
+        "naive/64":     H.build(f"{t}_pj64", new64, calldata,
                               Translate64(new64).translate()),
-        "aot/256":    H.build(f"{t}_pa256", new256, calldata,
-                              Aot256(new256).translate()),
-        "aot/64p":    H.build(f"{t}_pa64p", new64p, calldata,
-                              Aot64(new64p).translate()),
-        "aot/64":     H.build(f"{t}_pa64", new64, calldata,
-                              Aot64(new64).translate()),
     }, len(leg64p), len(leg64)
 
 
