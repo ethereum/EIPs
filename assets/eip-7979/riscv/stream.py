@@ -1,4 +1,5 @@
-"""A streaming translator: opt.py's Opt64 in one forward pass.
+"""The streaming JIT: opt.py's compiler in one forward pass, at 64
+bits (Stream64) and at 256 (Stream256).
 
 opt.py runs its emitter over the whole code twice, the first time to
 learn what the second needs to know ahead of time.  Most of what it
@@ -54,7 +55,7 @@ The class asserts what it claims.  The code, and every table with an
 entry per instruction, can be read only as far as the code has
 arrived.  An instruction that is not a label needs no stack offset
 from the table: the translator has counted the items (opt.py, step).
-The blocks' gas must add up to jit.py's, and the gas in the loop
+The blocks' gas must add up to naive.py's, and the gas in the loop
 table must be the gas found.  stream_test.py requires the output to
 be, byte for byte, what opt.py emits: with its loop planning off when
 there is no loop table, and as it stands when there is.
@@ -62,21 +63,21 @@ there is no loop table, and as it stands when there is.
 import bisect
 import struct
 
-from jit import (INFO, JUMP, JUMPI, CALLSUB, CALLDEST, RETURNSUB, STOP,
+from naive import (INFO, JUMP, JUMPI, CALLSUB, CALLDEST, RETURNSUB, STOP,
                  RETURN, REVERT, OUTER, evm_gas, size_of)
-from opt import Opt64, Plan, POOL
+from opt import Opt64, Opt256, Plan, POOL
 
 ENDS = (JUMP, JUMPI, RETURNSUB, STOP, RETURN, REVERT)
 LOOP = "<HHHB"         # head, end, gas, number of constants
 
 
-def loop_table(code):
+def loop_table(code, two_pass=None):
     """What opt.py plans for the loops of `code`, in the bytes a client
     would keep.  A loop is here if its head pays for the block its
     exit test falls into (gas: that block's) or if it keeps constants
     in registers (end: its last instruction; then for each constant
     its register, its length in bytes, and its value)."""
-    two_pass = Opt64(code)
+    two_pass = (two_pass or Opt64)(code)
     two_pass.translate()
     plan = two_pass.plan
     leaders = sorted(pc for pc in two_pass.gas if pc not in plan.merged)
@@ -91,7 +92,7 @@ def loop_table(code):
         for const, reg in consts.items():
             value = const.to_bytes(max(1, (const.bit_length() + 7) // 8),
                                    "little")
-            table += bytes([POOL.index(reg), len(value)]) + value
+            table += bytes([two_pass.POOL.index(reg), len(value)]) + value
     return bytes(table)
 
 
@@ -100,7 +101,7 @@ def deploy_table(code):
     keep: of each jump destination its pc and the height of the frame
     there; of each subroutine its pc, inputs, net stack effect (or
     that it does not return) and highest offset.  Stream64 reads these
-    from jit.py's annotate() rather than from here; this is for the
+    from naive.py's annotate() rather than from here; this is for the
     size."""
     n = Opt64(code).n
     table = bytearray()
@@ -178,7 +179,7 @@ class Stream64(Opt64):
             for _ in range(count):
                 reg, size = loops[at], loops[at + 1]
                 consts[int.from_bytes(loops[at + 2:at + 2 + size],
-                                      "little")] = POOL[reg]
+                                      "little")] = self.POOL[reg]
                 at += 2 + size
             if gas:
                 self.merged[head] = gas
@@ -223,7 +224,7 @@ class Stream64(Opt64):
         yield block, None
 
     def block_gas(self, block):
-        """jit.py's block_gas and block_need, of one block."""
+        """naive.py's block_gas and block_need, of one block."""
         code, n, gas, need = self.code, self.n, {}, {}
         for i, pc in enumerate(block):
             if i == 0 or code[block[i - 1]] == CALLSUB:
@@ -270,7 +271,7 @@ class Stream64(Opt64):
             self.vs, self.vid, self.now = start
             self.emit(block, nxt)        # the fast copy
             assert self.vid == plan.vids, "look-ahead and emission disagree"
-            if self.n.entry[first] is not OUTER:
+            if self.n.entry[first] is not OUTER and not self.safe:
                 end = self.vs
                 self.vs, self.vid, self.now = start
                 self.asm, hot = self.cold, self.asm
@@ -302,3 +303,7 @@ class Stream64(Opt64):
             self.step(pc)
         if nxt is not None:
             self.arrive(nxt)
+
+
+class Stream256(Stream64, Opt256):
+    """The same, at 256 bits: Opt256's value instructions."""

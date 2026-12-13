@@ -1,7 +1,7 @@
-/* The naive 64-bit translator of jit.py (Translate64), in C, kept for one
+/* The naive 64-bit translator of naive.py (Translate64), in C, kept for one
    purpose: measuring what translation costs natively.  It reads the tables
-   validation leaves behind (written by tables.py from jit.annotate) and
-   emits, byte for byte, the assembly text jit.py emits.
+   validation leaves behind (written by tables.py from naive.annotate) and
+   emits, byte for byte, the assembly text naive.py emits.
 
      naive64 TABLES          print the assembly
      naive64 TABLES REPS     time REPS translations; print ns per code byte  */

@@ -1,4 +1,5 @@
-"""Validation and EVM64, alone and together, at six execution tiers.
+"""EIP-7979's instructions, validated, and the 64-bit instructions,
+alone and together, by every way of running the code that is here.
 
 Baselines (rows of real interpreters, on today's code; each is the
 status quo of its table when present, and the ratios are taken to it):
@@ -17,20 +18,22 @@ run code with EIP-7979's instructions, validated:
   ir/256      translated at deploy to a register code, then interpreted
   ir/64       the same
   naive/256   compiled naively, each instruction by itself, from a
-              template, in one pass (jit.py)
+              template, in one pass (naive.py)
   naive/64    the same
-  jit/64      compiled and optimized just in time: a block at a time,
-              as the code first runs, from the tables kept at deploy
-              (stream.py)
-  aot/256     compiled and optimized ahead of time, at deploy, with
-              every pass that is linear in the code (aot.py)
-  aot/64      the same
+  jit/256     the streaming JIT: compiled a block at a time, as the
+              code first runs, from the tables kept at deploy
+              (stream.py).  A value that fits 64 bits is in a machine
+              register; a wider one is in memory, its arithmetic the
+              interpreter's own (u256.c)
+  jit/64      the same, every value in a register
   llvm/256    compiled ahead of time by LLVM at -O2, with no bound on
               compile time: a practical target that is hard to beat
   llvm/64     the same
               (the llvm cells need LLVM with the RISC-V target)
-  c/64        the kernel written in C, with gas and a call depth limit
-              (kernels.c): no EVM code at all
+  c/256       hand-written C: the kernel itself in C, never EVM code,
+              with gas and a call depth limit, its values 256 bits wide
+              (kernels256.c)
+  c/64        the same at 64 bits (kernels.c)
 
 The metric is executed RISC-V instructions, counted exactly by qemu
 (-singlestep -d nochain,exec).  RISC-V instruction count is a proxy
@@ -50,6 +53,7 @@ validator; the legacy ones must fail it.
 Toolchain: riscv64 cross gcc + qemu-user, paths via environment or
 the defaults below (see README.md for non-root setup from .debs).
 """
+import math
 import os
 import subprocess
 import sys
@@ -61,9 +65,9 @@ sys.path.insert(0, os.path.join(HERE, "..", "yul-compiler"))
 from run7979 import execute                         # noqa: E402
 from asm import Hand                                # noqa: E402
 from evm64 import compile_yul, compile_yul64        # noqa: E402
-from jit import Translate64, Translate256           # noqa: E402
-from aot import Translate64 as Aot64, Translate256 as Aot256  # noqa: E402
-from stream import Stream64, loop_table                # noqa: E402
+from naive import Translate64, Translate256           # noqa: E402
+from stream import Stream64, Stream256, loop_table     # noqa: E402
+from opt import Opt256                              # noqa: E402
 from ir import translate_ir, ir_ops_h               # noqa: E402
 from llvm import translate_llvm                     # noqa: E402
 import validator                            # noqa: E402
@@ -417,10 +421,12 @@ def compile_objects(zisk=False):
     with open(os.path.join(BUILD, "ir_ops.h"), "w") as f:
         f.write(ir_ops_h())
     suffix, extra0 = ("_z", ZFLAGS) if zisk else ("", [])
-    for src in ("interp.c", "runtime.c"):
+    # u256.c leaves alone the registers the 256-bit compiler keeps values in
+    fixed = ["-ffixed-" + reg for reg in Opt256.FIXED]
+    for src in ("interp.c", "runtime.c", "u256.c"):
         obj = os.path.join(BUILD, src.replace(".c", suffix + ".o"))
-        r = sh(GCC + CFLAGS + extra0 + ["-Wall", "-c", "-o", obj,
-                                        os.path.join(HERE, src)])
+        r = sh(GCC + CFLAGS + extra0 + (fixed if src == "u256.c" else []) +
+               ["-Wall", "-c", "-o", obj, os.path.join(HERE, src)])
         assert r.returncode == 0, r.stderr
     obj = os.path.join(BUILD, f"interp_p{suffix}.o")
     r = sh(GCC + CFLAGS + extra0 + ["-Wall", "-DPREFIX64", "-c", "-o", obj,
@@ -460,7 +466,7 @@ def build(tag, code, calldata, asm=None, ir_width=None, zisk=False,
         s = os.path.join(BUILD, f"{tag}.s")
         with open(s, "w") as f:
             f.write(asm)
-        parts.append(s)
+        parts += [s, os.path.join(BUILD, f"u256{suffix}.o")]   # for 256-bit values
     elif ir_width is not None:
         pi = os.path.join(BUILD, f"{tag}_ir.c")
         with open(pi, "w") as f:
@@ -586,19 +592,22 @@ def measure_ethrex(name, src, n, want):
     return cost - empty
 
 
-def build_c(k, calldata, zisk=False):
-    """The c/64 cell of kernel number k: kernels.c, by the same compiler
-    and with the same runtime as the other cells."""
+def build_c(k, calldata, zisk=False, bits=64, four=False):
+    """The c/64 or c/256 cell of kernel number k: kernels.c or
+    kernels256.c, by the same compiler and with the same runtime as
+    the other cells.  four: kernels256.c's second writing alone."""
     suffix = "_z" if zisk else ""
     extra = ZFLAGS + ["-T", os.path.join(HERE, "zisk.ld")] if zisk else []
     pd = os.path.join(BUILD, f"c{k}{suffix}_pd.c")
     with open(pd, "w") as f:
         f.write(prog_data(b"\x00", calldata))
-    out = os.path.join(BUILD, f"c{k}{suffix}")
-    r = sh(GCC + CFLAGS + extra + ["-Wall", f"-DKERNEL={k}", "-I", BUILD,
-                                   "-o", out, os.path.join(HERE, "kernels.c"),
-                                   pd, os.path.join(BUILD, f"runtime{suffix}.o")])
-    assert r.returncode == 0, f"c/64 {k}: {r.stderr}"
+    out = os.path.join(BUILD, f"c{bits}_{k}{suffix}{'_four' * four}")
+    src = "kernels.c" if bits == 64 else "kernels256.c"
+    r = sh(GCC + CFLAGS + extra + ["-DFOUR"] * four +
+           ["-Wall", f"-DKERNEL={k}", "-I", BUILD, "-o", out,
+            os.path.join(HERE, src), pd,
+            os.path.join(BUILD, f"runtime{suffix}.o")])
+    assert r.returncode == 0, f"c/{bits} {k}: {r.stderr}"
     return out
 
 
@@ -623,13 +632,12 @@ def cells(name, src, calldata, zisk=False):
                             Translate256(new256).translate(), zisk=z),
         "naive/64":   build(f"{t}_j64", new64, calldata,
                             Translate64(new64).translate(), zisk=z),
+        "jit/256":    build(f"{t}_t256", new256, calldata,
+                            Stream256(new256, loop_table(new256, Opt256)
+                                      ).translate(), zisk=z),
         "jit/64":     build(f"{t}_t64", new64, calldata,
                             Stream64(new64, loop_table(new64)).translate(),
                             zisk=z),
-        "aot/256":    build(f"{t}_a256", new256, calldata,
-                            Aot256(new256).translate(), zisk=z),
-        "aot/64":     build(f"{t}_a64", new64, calldata,
-                            Aot64(new64).translate(), zisk=z),
         **({"llvm/256": build_llvm(f"{t}_l256", new256, calldata, 256,
                                    zisk=z),
             "llvm/64": build_llvm(f"{t}_l64", new64, calldata, 64, zisk=z)}
@@ -638,8 +646,8 @@ def cells(name, src, calldata, zisk=False):
 
 
 CELL_ORDER = ["interp/256", "interp/64", "ir/256", "ir/64",
-              "naive/256", "naive/64", "jit/64",
-              "aot/256", "aot/64"] + \
+              "naive/256", "naive/64", "jit/256", "jit/64",
+              ] + \
     (["llvm/256", "llvm/64"] if HAVE_LLVM else [])
 
 
@@ -685,7 +693,8 @@ def check_counter():
 def print_table(title, table):
     """VMs as rows, kernels as columns: the counts, then the ratio of
     each VM to the status quo -- the first row, a real interpreter when
-    one is present.  table is {kernel: {row: count}}."""
+    one is present -- and the geometric mean of a row's ratios, a
+    crude mark of its merit.  table is {kernel: {row: count}}."""
     names = list(table)
     rows = list(table[names[0]])
     w = max(len(n) for n in names) + 2
@@ -694,9 +703,13 @@ def print_table(title, table):
     for cell in rows:
         print(f"{cell:12s}" + "".join(f"{table[n][cell]:{w}d}" for n in names))
     print(f"\nratio to {rows[0]}")
+    print(f"{'VM':12s}" + "".join(f"{n:>{w}s}" for n in names)
+          + f"{'geo mean':>{w}s}")
     for cell in rows:
-        print(f"{cell:12s}" + "".join(
-            f"{table[n][rows[0]] / table[n][cell]:{w}.1f}" for n in names))
+        ratios = [table[n][rows[0]] / table[n][cell] for n in names]
+        mean = math.prod(ratios) ** (1 / len(ratios))
+        print(f"{cell:12s}" + "".join(f"{r:{w}.1f}" for r in ratios)
+              + f"{mean:{w}.1f}")
 
 
 def measure(which=None):
@@ -716,9 +729,12 @@ def measure(which=None):
             counts[cell] = count_instructions(bins[cell])
         again = count_instructions(bins["naive/64"])
         assert again == counts["naive/64"], "counts must be deterministic"
-        c = build_c(k, calldata)
-        assert run_binary(c) == exp64, f"{name} [c/64]"
-        counts["c/64"] = count_instructions(c)
+        for bits, exp in ((256, exp256), (64, exp64)):
+            c = build_c(k, calldata, bits=bits)
+            assert run_binary(c) == exp, f"{name} [c/{bits}]"
+            counts[f"c/{bits}"] = count_instructions(c)
+        assert run_binary(build_c(k, calldata, bits=256, four=True)) \
+            == exp256, f"{name} [c/256, in four limbs]"
         table[name] = counts
         print(f"measured {name}: " +
               " ".join(f"{c}={counts[c]}" for c in counts))
@@ -760,9 +776,10 @@ def measure_zisk(which=None):
             got = run_zisk(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got!r}"
             counts[cell] = count_zisk(bins[cell])
-        c = build_c(k, calldata, zisk=True)
-        assert run_zisk(c) == exp64, f"{name} [c/64]"
-        counts["c/64"] = count_zisk(c)
+        for bits, exp in ((256, exp256), (64, exp64)):
+            c = build_c(k, calldata, zisk=True, bits=bits)
+            assert run_zisk(c) == exp, f"{name} [c/{bits}]"
+            counts[f"c/{bits}"] = count_zisk(c)
         table[name] = counts
         print(f"measured {name} in zisk: " +
               " ".join(f"{c}={counts[c]}" for c in counts))

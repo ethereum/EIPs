@@ -3,11 +3,11 @@
     python3 measure.py
 
 First correctness: naive64 must emit, byte for byte, the assembly
-jit.py emits, on the kernels, the examples, the programs of
+naive.py emits, on the kernels, the examples, the programs of
 enter_test.py and three large programs.  Then the time naive64 takes
 on the large programs, in nanoseconds per byte of EVM code.  Then, if
-the RISC-V toolchain is present, the machine code each 64-bit compiler
-emits per byte of EVM code.
+the RISC-V toolchain is present, the machine code each compiler emits
+per byte of EVM code.
 """
 import os
 import struct
@@ -19,19 +19,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import tables                                 # noqa: E402  (sets the path)
-import aot                                    # noqa: E402
 import asm                                    # noqa: E402
 import enter_test                             # noqa: E402
 import harness                                # noqa: E402
-import jit                                    # noqa: E402
+import naive                                  # noqa: E402
+import opt                                    # noqa: E402
 import stream                                 # noqa: E402
-from evm64 import compile_yul64               # noqa: E402
+from evm64 import compile_yul, compile_yul64  # noqa: E402
 
 TMP = tempfile.mkdtemp()
 NAIVE = os.path.join(TMP, "naive64")
 
 
-def big(k):
+def big(k, compile=None):
     """A large valid program: k copies of four of the kernels' functions
     under different names, and a main that calls every one."""
     fns, calls = [], []
@@ -59,7 +59,7 @@ def big(k):
         }}""")
         calls.append(f"r := add(r, add(add(chain{j}(n), mix{j}(n)), "
                      f"add(gcd{j}(add(n, {j + 7}), {j + 3}), sum{j}(n))))")
-    return compile_yul64(
+    return (compile or compile_yul64)(
         "{ let n := calldataload(0) let r := 0 " + "\n".join(calls) +
         " mstore(0, r) return(0, 32) " + "\n".join(fns) + " }", "7979")
 
@@ -104,24 +104,28 @@ def main():
     for name, code in programs():
         want = tables.dump(code, path)
         got = subprocess.run([NAIVE, path], capture_output=True, text=True)
-        assert got.stdout == want, f"{name}: naive64 differs from jit.py"
+        assert got.stdout == want, f"{name}: naive64 differs from naive.py"
         same += 1
         if name.endswith("copies"):
             reps = max(100, 5_000_000 // len(code))
             timed.append(subprocess.run([NAIVE, path, str(reps)],
                                         capture_output=True, text=True).stdout)
-    print(f"naive64 emits what jit.py emits: {same} programs")
+    print(f"naive64 emits what naive.py emits: {same} programs")
     print("".join(timed), end="")
     if not os.path.exists(harness.GCC[0]):
         print("(no RISC-V toolchain: sizes skipped)")
         return
-    code, stop = big(40), bytes([0])
-    print(f"machine code per byte of EVM code, on {len(code)} bytes:")
-    for name, translate in (
-            ("naive/64", lambda c: jit.Translate64(c).translate()),
-            ("jit/64", lambda c: stream.Stream64(
-                c, stream.loop_table(c)).translate()),
-            ("aot/64", lambda c: aot.Translate64(c).translate())):
+    stop = bytes([0])
+    wide, narrow = big(40, compile_yul), big(40)
+    print(f"machine code per byte of EVM code, on {len(wide)} bytes at "
+          f"256 bits and {len(narrow)} at 64:")
+    for name, code, translate in (
+            ("naive/256", wide, lambda c: naive.Translate256(c).translate()),
+            ("jit/256", wide, lambda c: stream.Stream256(
+                c, stream.loop_table(c, opt.Opt256)).translate()),
+            ("naive/64", narrow, lambda c: naive.Translate64(c).translate()),
+            ("jit/64", narrow, lambda c: stream.Stream64(
+                c, stream.loop_table(c)).translate())):
         full, fixed = text_size(translate(code)), text_size(translate(stop))
         print(f"  {name:9s} {(full - fixed) / len(code):4.1f}"
               f"   ({full} bytes, {fixed} of them fixed)")

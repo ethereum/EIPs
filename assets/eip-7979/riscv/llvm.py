@@ -1,13 +1,13 @@
 """Validated EVM to LLVM IR: the optimizing back end that validation
 makes possible, for a chain that does not pay for compile time.
 
-Same input as jit.py and the same recovered facts -- every destination
+Same input as naive.py and the same recovered facts -- every destination
 a constant, every instruction at one static stack offset, every
 subroutine with known inputs and net effect -- emitted as LLVM IR
 instead of RISC-V assembly: a stack slot is an alloca, a subroutine is
 a function, a jump is a branch.  mem2reg turns the slots into SSA
 values, the inliner removes the calls, and the rest of -O2 does what it
-does.  The metering is emitted as in jit.py -- every block's gas
+does.  The metering is emitted as in naive.py -- every block's gas
 charge, the same sums, and the charge for memory as it grows -- and so
 are the checks validation cannot retire, stack overflow and return
 depth once per call; what the optimizer makes of them is in README.md.
@@ -22,11 +22,11 @@ Pipeline (see harness.py): opt -O2, llc -O2 -mtriple=riscv64, then the
 cross gcc assembles and links.  Compilation itself is not counted:
 that is the point of the cell.
 
-Subset and placeholder opcodes as in jit.py.
+Subset and placeholder opcodes as in naive.py.
 """
 import sys
 
-from jit import (annotate, block_gas, block_need, INFO, TWIN_OF, GAS_LIMIT,
+from naive import (annotate, block_gas, block_need, INFO, TWIN_OF, GAS_LIMIT,
                  JUMP, JUMPI, JUMPDEST, CALLSUB, CALLDEST, RETURNSUB,
                  PUSH0, PUSH32, STOP, RETURN, REVERT, OUTER)
 
@@ -92,7 +92,7 @@ class TranslateLLVM:
 
     def grouping(self):
         """A jump or a fall into a CALLDEST enters a subroutine without
-        a call (jit.py, annotate and enter).  Where jit.py makes that a
+        a call (naive.py, annotate and enter).  Where naive.py makes that a
         jump -- the subroutine entered never returns, or nothing of the
         frame stays beneath its arguments -- the two subroutines are
         made one function here, the jump a branch within it: so a
@@ -138,7 +138,7 @@ class TranslateLLVM:
                          and (p not in self.group or self.group[p] == p))
         for pc in entries:
             self.function(pc)
-        for pc in entries:               # the careful copies: see jit.py
+        for pc in entries:               # the careful copies: see naive.py
             self.function(pc, careful=True)
         return "\n".join([self.header()] + [f.text() for f in self.fns] +
                          [self.helpers()])
@@ -294,7 +294,7 @@ class TranslateLLVM:
 
     def enter(self, f, src, dest, height, base, depth):
         """Enter the subroutine at dest, with no return address, from a
-        frame of `height` items: the three cases of jit.py's enter."""
+        frame of `height` items: the three cases of naive.py's enter."""
         n = self.n
         i, net = n.inputs[dest], n.net.get(dest)
         k = height - i
@@ -516,7 +516,7 @@ class TranslateLLVM:
 
     def divmod(self, f, base, ty, a, b):
         """EVM division: by zero gives zero.  At 256 bits only the
-        one-limb case, as in jit.py; wider operands trap."""
+        one-limb case, as in naive.py; wider operands trap."""
         insn = "udiv" if base == 0x04 else "urem"
         if ty == "i256":
             hi = f.op(f"or i256 {a}, {b}")
@@ -549,7 +549,7 @@ class TranslateLLVM:
     @staticmethod
     def bound(f, off_ty, off):
         """Offset must fit 64 bits and leave room for a 32-byte word,
-        as jit.py checks; returns the i64 offset."""
+        as naive.py checks; returns the i64 offset."""
         if off_ty == "i256":
             hi = f.op(f"lshr i256 {off}, 64")
             c = f.op(f"icmp ne i256 {hi}, 0")
@@ -644,7 +644,7 @@ class TranslateLLVM:
 
     def h_cdload(self, width):
         """Bytes past the end of calldata read as zero; an index past
-        2^64 reads all zero (jit.py's `far` path)."""
+        2^64 reads all zero (naive.py's `far` path)."""
         ty = f"i{width}"
         f = Fn(f"define internal {ty} @cdload{width}({ty} %idx)")
         f.label("entry")
