@@ -15,10 +15,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "yul-compiler"))
 
-import aot                                          # noqa: E402
 import asm                                          # noqa: E402
-import jit                                          # noqa: E402
+import naive                                        # noqa: E402
 import stream                                       # noqa: E402
+import opt                                          # noqa: E402
 import harness as H                                 # noqa: E402
 import gas_exact as G                               # noqa: E402
 from run7979 import execute                         # noqa: E402
@@ -135,12 +135,12 @@ def cells(c256, c64, cd, gas=None):
     out = {
         "interp/256": it("en_i", c256), "interp/64": it("en_i", c64),
         "ir/256": it("en_r", c256, 256), "ir/64": it("en_r", c64, 64),
-        "naive/256": tr("en_j", jit.Translate256, c256),
-        "naive/64": tr("en_j", jit.Translate64, c64),
+        "naive/256": tr("en_j", naive.Translate256, c256),
+        "naive/64": tr("en_j", naive.Translate64, c64),
         "jit, no loop table/64": tr("en_s", stream.Stream64, c64),
+        "jit/256": tr("en_u", lambda c: stream.Stream256(
+            c, stream.loop_table(c, opt.Opt256)), c256),
         "jit/64": tr("en_t", table, c64),
-        "aot/256": tr("en_a", aot.Translate256, c256),
-        "aot/64": tr("en_a", aot.Translate64, c64),
     }
     if H.HAVE_LLVM:
         out["llvm/256"] = ll("en_l", c256, 256)

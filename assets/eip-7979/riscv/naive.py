@@ -1,11 +1,9 @@
-"""One-pass translation of validated EVM code to RISC-V: the JIT tier.
-
-This is the client-side transformation that validation makes legal,
-done the way a streaming JIT does it: one pass over the bytecode,
-each instruction emitted as it is read, no second look.  Its output
-is measured as if cached, so the row stands for any JIT.  The AOT
-tier (aot-design.md) starts from the same facts and spends more
-passes, all linear; the LLVM tier (llvm.py) is the ceiling.
+"""The naive compiler: validated EVM code to RISC-V assembly, each
+instruction by itself, from a template, in one pass over the bytecode
+with no second look.  Its output is measured as if cached.  The
+streaming JIT (stream.py, on opt.py) starts from the same facts and
+keeps the stack in registers; the LLVM rows (llvm.py) are a practical
+target that is hard to beat.
 
 The input is bytecode whose static control flow has been proven by
 a validator (see validator.py in ../yul-compiler); the translator
@@ -147,6 +145,82 @@ def block_need(code, notes):
             + max(0, pushes - pops)
         need[leader] = max(need[leader], top)
     return need
+
+
+def frames(code, notes, registers=0, slack=0):
+    """What validation can say of the frames, kept from deploy.
+
+    safe: neither stack can overflow.  Subroutines that jump into one
+    another with nothing left beneath are one frame, however they
+    loop; taking those together, the calls and the other jumps into
+    subroutines make no cycle, and down the deepest chain of them
+    neither the stack nor the return stack passes 1024.  Then a
+    translator need test neither limit, anywhere.
+
+    base: where each subroutine's frame can begin among `registers`
+    registers so that whatever its callers still need lies below it:
+    the highest place any call puts its arguments.  Then a call saves
+    nothing.  None unless safe, and unless every frame fits with
+    `slack` registers to spare.
+
+    Returns (safe, base): a bit, and a number for each subroutine."""
+    edges = []                                   # (from, k, to, a call?)
+    for pc, dest in notes.callsite.items():
+        e = notes.entry[pc]
+        k = notes.inputs[e] + notes.offset[pc] - 1 - notes.inputs[dest]
+        edges.append((e, k, dest, True))
+    for (src, dest), off in notes.enter.items():
+        e = OUTER if src is None else notes.entry[src]
+        edges.append((e, notes.inputs[e] + off - notes.inputs[dest], dest,
+                      False))
+    one = {e: e for e in notes.inputs}           # frames that are one frame
+
+    def find(e):
+        while one[e] != e:
+            e = one[e]
+        return e
+    for e, k, dest, call in edges:
+        if not call and k == 0:
+            one[find(e)] = find(dest)
+    goes = {}
+    for e, k, dest, call in edges:
+        if call or k:
+            goes.setdefault(find(e), []).append((k, find(dest), call))
+    own = {}                                     # the most a frame holds
+    for e in notes.inputs:
+        g = find(e)
+        own[g] = max(own.get(g, 0), notes.inputs[e] + notes.maxh[e])
+    done, open_, order = {}, set(), []
+
+    def reach(g):                                # (items, calls) at most
+        if g in done:
+            return done[g]
+        if g in open_:
+            return None                          # a cycle that can grow
+        open_.add(g)
+        need, depth = own[g], 0
+        for k, dest, call in goes.get(g, ()):
+            r = reach(dest)
+            if r is None:
+                return None
+            need, depth = max(need, k + r[0]), max(depth, r[1] + call)
+        open_.discard(g)
+        done[g] = need, depth
+        order.append(g)                          # callees before callers
+        return done[g]
+    for g in {find(e) for e in notes.inputs}:
+        if reach(g) is None:
+            return False, None
+    top = done[find(OUTER)]
+    if top[0] > 1024 or top[1] > 1024:
+        return False, None
+    base = {g: 0 for g in own}
+    for g in reversed(order):                    # callers before callees
+        for k, dest, _ in goes.get(g, ()):
+            base[dest] = max(base[dest], base[g] + k)
+    if any(base[g] + own[g] + slack > registers for g in own):
+        return True, None
+    return True, {e: base[find(e)] for e in notes.inputs}
 
 
 def size_of(code, pc):
@@ -907,18 +981,24 @@ class Translate256(Translator):
             self.add_chain(sub=True)
             self.store_slot(at - 2, self.B)
         elif op in (0x04, 0x06):
-            # fast path only: both operands one limb (all our programs)
-            slow = "__trap_unimp"
+            # both operands one limb: the machine's divide.  Else the
+            # interpreter's, on the two slots where they lie (u256.c)
+            insn = "divu" if op == 0x04 else "remu"
+            fast, end = self.L("divf"), self.L("dive")
             done, dz = self.L("divd"), self.L("divz")
             self.e(f"or t4, {self.A[1]}, {self.A[2]}",
                    f"or t4, t4, {self.A[3]}",
                    f"or t4, t4, {self.B[1]}", f"or t4, t4, {self.B[2]}",
-                   f"or t4, t4, {self.B[3]}", f"bnez t4, {slow}",
+                   f"or t4, t4, {self.B[3]}", f"beqz t4, {fast}",
+                   f"addi a0, s0, {32 * (at - 2)}",
+                   f"addi a1, s0, {32 * (at - 1)}",
+                   f"addi a2, s0, {32 * (at - 2)}",
+                   f"call __u256_{insn}", f"j {end}", f"{fast}:",
                    f"beqz {self.B[0]}, {dz}",
-                   (f"divu t6, {self.A[0]}, {self.B[0]}" if op == 0x04 else
-                    f"remu t6, {self.A[0]}, {self.B[0]}"),
+                   f"{insn} t6, {self.A[0]}, {self.B[0]}",
                    f"j {done}", f"{dz}:", "li t6, 0", f"{done}:")
             self.store_bit(at - 2, "t6")
+            self.e(f"{end}:")
         elif op == 0x10:
             self.cmp_ladder(at, signed=False, swap=False)
         elif op == 0x11:

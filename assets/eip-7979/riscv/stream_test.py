@@ -1,6 +1,6 @@
 """stream.py must emit, byte for byte, what opt.py emits: with its loop
 planning off when stream.py has no loop table, and as it stands when it
-has one.  The five kernels and the eight examples.  Translating each
+has one, at 64 bits and at 256.  The kernels and the examples.  Translating each
 also runs the assertions in stream.py: nothing read ahead of the block,
 every instruction met once, the blocks' gas adding up."""
 import os
@@ -10,10 +10,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "yul-compiler"))
 
-from evm64 import compile_yul64                     # noqa: E402
+from evm64 import compile_yul, compile_yul64        # noqa: E402
 from harness import KERNELS                         # noqa: E402
-from opt import Opt64                               # noqa: E402
-from stream import Stream64, loop_table, deploy_table   # noqa: E402
+from opt import Opt64, Opt256                       # noqa: E402
+from stream import (Stream64, Stream256, loop_table,    # noqa: E402
+                    deploy_table)
 from test_translator import EXAMPLES                # noqa: E402
 
 
@@ -31,6 +32,9 @@ def main():
         same = (Stream64(code).translate() == NoLoops(code).translate()
                 and Stream64(code, loops).translate()
                 == Opt64(code).translate())
+        wide = compile_yul(src, "7979")
+        same = same and Stream256(wide, loop_table(wide, Opt256)).translate() \
+            == Opt256(wide).translate()
         differ += not same
         sizes = [len(block) for block, _ in Stream64(code).blocks()]
         print(f"{'PASS' if same else 'FAIL'}  {name:22s} code {len(code):3d} bytes,"

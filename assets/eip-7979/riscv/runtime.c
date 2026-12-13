@@ -58,6 +58,19 @@ void __rt_return(const unsigned char *p, u64 n)
     sys(93, 0, 0, 0);
 }
 
+/* A number in hex on a line of its own, without terminating: the
+   interpreter built with -DREPORT_GAS says what gas a run used. */
+void __rt_note(u64 v)
+{
+    static const char hex[] = "0123456789abcdef";
+    char buf[17];
+    int i;
+    for (i = 0; i < 16; i++)
+        buf[i] = hex[(v >> (4 * (15 - i))) & 15];
+    buf[16] = '\n';
+    out(buf, 17);
+}
+
 void __rt_stop(void) { out("stop\n", 5); sys(93, 0, 0, 0); }
 
 void __rt_revert(void) { out("revert\n", 7); sys(93, 2, 0, 0); }
@@ -68,6 +81,23 @@ void __rt_trap(const char *msg)
     out(msg, slen(msg));
     out("\n", 1);
     sys(93, 1, 0, 0);
+}
+
+/* A compiler may call these for a loop it recognizes, and there is no
+ * libc: one byte at a time, and not themselves turned into calls. */
+#define PLAIN __attribute__((optimize("no-tree-loop-distribute-patterns")))
+PLAIN void *memset(void *p, int c, u64 n)
+{
+    for (unsigned char *q = p; n--; )
+        *q++ = (unsigned char)c;
+    return p;
+}
+PLAIN void *memcpy(void *to, const void *from, u64 n)
+{
+    unsigned char *q = to;
+    for (const unsigned char *f = from; n--; )
+        *q++ = *f++;
+    return to;
 }
 
 #ifdef ZISK
@@ -89,6 +119,9 @@ void zisk_start(void)
 #else
 void _start(void)
 {
+    /* The linker may address data near __global_pointer$ by gp. */
+    asm(".option push\n.option norelax\nla gp, __global_pointer$\n"
+        ".option pop");
     evm_entry();
     __rt_trap("fell off the end of evm_entry");
 }

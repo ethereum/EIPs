@@ -25,7 +25,7 @@ imm (constant / branch target / call target).  interp_ir.c executes
 it at either width; ir_ops_h() generates the shared opcode numbering
 so this file is the single source of truth.
 """
-from jit import (annotate, block_need, evm_gas, INFO, TWIN_OF, size_of,
+from naive import (annotate, block_need, evm_gas, INFO, TWIN_OF, size_of,
                  PUSH0, PUSH32, JUMP, JUMPI, JUMPDEST,
                  CALLSUB, CALLDEST, RETURNSUB, STOP, RETURN, REVERT)
 
@@ -162,7 +162,7 @@ class IRGen:
     def beneath(self, src, dest):
         """The items of this frame that lie beneath the arguments when
         the instruction at src enters the subroutine at dest without
-        a call (jit.py, annotate); 0 for any other transfer.  Frames
+        a call (naive.py, annotate); 0 for any other transfer.  Frames
         here are bases into one array, and a return restores the base
         from the return stack, so entering is a jump with the base
         moved up: ENTER adds the items to the base and to what the
