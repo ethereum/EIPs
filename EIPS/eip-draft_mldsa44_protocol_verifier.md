@@ -15,7 +15,7 @@ This EIP adds `MLDSA44_VERIFIER`, a protocol verifier for [EIP-8141](./eip-8141.
 
 ## Motivation
 
-EIP-8141 lets an account authorize a transaction with a post-quantum signature, but its post-quantum verifier relies on aggregation ([EIP-8288](./eip-8288.md)) to keep that signature out of the block. An account that is not covered by an aggregator still has to carry, and every node has to verify, each signature on its own. This applies to users on constrained devices, to wallets that cannot or will not depend on an aggregator, and to every transaction in the mempool before it reaches a block. These users need a compact standalone post-quantum signature.
+EIP-8141 lets an account authorize a transaction with a post-quantum signature, but its post-quantum verifier relies on aggregation ([EIP-8288](./eip-8288.md)) to keep that signature out of the block. An account that is not covered by an aggregator still has to carry, and every node has to verify, each signature on its own. This applies to users on constrained devices, to wallets that cannot or will not depend on an aggregator, and to every transaction in the mempool before it reaches a block. These users need a compact standalone post-quantum signature. Signing devices such as hardware security modules produce signatures but cannot prove anything, so they need a scheme whose signature is itself the proof.
 
 ML-DSA is that signature. FIPS 204 was published as a final standard in August 2024, and ML-DSA-44 has the smallest encodings of its three parameter sets: a 1312-byte public key and a 2420-byte signature, 3732 bytes of proof in a proof frame.
 
@@ -88,9 +88,16 @@ ML-DSA-44 is a protocol verifier for the reasons the secp256k1 verifier of EIP-8
 
 ### Claim-only
 
-Like the protocol verifiers of EIP-8141, `MLDSA44_VERIFIER` is claim-only, so that its signatures stay claims an aggregate can cover rather than inputs to execution, its pricing is independent of the precompiles, and a later EIP can add a dependency that the block's aggregate must cover.
+Like the protocol verifiers of EIP-8141, `MLDSA44_VERIFIER` is claim-only, so that its signatures are statements about the transaction rather than inputs to execution, and its pricing is independent of the precompiles.
 
-This EIP does not aggregate ML-DSA-44 claims, but a claim is a statement about the transaction rather than a step of its execution, so a leanSTARK proof of the verification, under EIP-8288's `LEANSTARK_SCHEME`, can later cover it and let a block drop the 3732-byte proof. Proving an ML-DSA-44 verification takes an aggregator longer than proving a hash-based signature, since its SHAKE expansion and modular arithmetic are not native to the proof system, but that cost falls on the aggregator, and nodes verify the aggregate at the same cost however many claims it covers.
+### Two paths
+
+Proving an ML-DSA-44 verification is costly, since its SHAKE expansion and modular arithmetic are not native to hash-based proof systems, so this EIP does not expect a block's aggregate to cover its claims. An ML-DSA-44 key has two paths instead:
+
+- **Native.** The transaction carries the 3732-byte proof, which every node verifies natively. No prover or aggregator is involved.
+- **Proven.** Where a protocol verifier for STARKs is available, the signer, or a prover it relies on, proves the signature's verification and the transaction carries that smaller proof instead. The signer pays for proving rather than data.
+
+An account can accept either claim for the same public key.
 
 ### Pure ML-DSA
 
