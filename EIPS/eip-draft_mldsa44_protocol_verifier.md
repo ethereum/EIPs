@@ -80,7 +80,7 @@ The proof has a fixed length, so the canonical signature hash, which commits to 
 
 ### Protocol verifier
 
-ML-DSA-44 is a protocol verifier for the reasons the secp256k1 and P-256 verifiers of EIP-8141 are, none of which depends on aggregation:
+ML-DSA-44 is a protocol verifier for the reasons the secp256k1 verifier of EIP-8141 is, none of which depends on aggregation:
 
 - **Validation without execution.** A node checks the claim natively, before reading any state and without executing EVM code. An account could verify ML-DSA-44 in a contract verifier instead, but every node would then have to execute that verifier to admit the transaction to its mempool.
 - **Known semantics.** Every client knows what the claim means, so it can cache verdicts, apply mempool rules to the signer, and test for the claim with `HASCLAIM`.
@@ -106,7 +106,7 @@ ML-DSA-44 targets NIST security category 2, comparable to the 128-bit classical 
 
 ### Key as a hash of the public key
 
-The claim's `key` is a single 32-byte word, which the 1312-byte public key does not fit, so the key is its Keccak-256 hash and the public key travels in the proof, as the P-256 public key does for `P256_VERIFIER`. The full 32-byte hash, rather than a 20-byte address, keeps the binding between claim and public key at 256 bits. An account stores `keccak256(pk)` and tests for it with `HASCLAIM`. Carrying the public key in each proof costs 1312 bytes; EIP-8141 sketches state-backed public key aliases as a separate extension.
+The claim's `key` is a single 32-byte word, which the 1312-byte public key does not fit, so the key is its Keccak-256 hash and the public key travels in the proof, as the leanSPHINCS public key does for `LEANSPHINCS_VERIFIER`. The full 32-byte hash, rather than a 20-byte address, keeps the binding between claim and public key at 256 bits. An account stores `keccak256(pk)` and tests for it with `HASCLAIM`. Carrying the public key in each proof costs 1312 bytes; EIP-8141 sketches state-backed public key aliases as a separate extension.
 
 ## Backwards Compatibility
 
