@@ -19,13 +19,13 @@
 <text transform="translate(18 196.0) rotate(-90)" font-size="12" fill="#666666" text-anchor="middle">Total cost (ETH)</text>
 <line x1="191.5" x2="191.5" y1="36" y2="356" stroke="#c2c2c2" stroke-width="1" stroke-dasharray="3 3"/>
 <text x="197.5" y="48" font-size="12" fill="#666666">current fee</text>
-<polyline points="78.0,273.3 100.7,261.5 123.4,249.7 191.5,214.3 305.0,155.3 532.0,37.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
-<circle cx="78.0" cy="273.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<circle cx="100.7" cy="261.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<circle cx="123.4" cy="249.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<circle cx="191.5" cy="214.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<circle cx="305.0" cy="155.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<circle cx="532.0" cy="37.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<polyline points="78.0,322.5 100.7,310.7 123.4,298.9 191.5,263.5 305.0,204.5 532.0,86.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="78.0" cy="322.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="100.7" cy="310.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="123.4" cy="298.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="191.5" cy="263.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="305.0" cy="204.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="532.0" cy="86.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <polyline points="78.0,356.0 100.7,354.4 123.4,352.8 191.5,348.0 305.0,340.0 532.0,324.0" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-dasharray="7 4"/>
 <circle cx="78.0" cy="356.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
 <circle cx="100.7" cy="354.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
@@ -33,14 +33,14 @@
 <circle cx="191.5" cy="348.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
 <circle cx="305.0" cy="340.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
 <circle cx="532.0" cy="324.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<text x="544" y="31.4" font-size="12" fill="#191919">Attacker: delay every</text>
-<text x="544" y="46.4" font-size="12" fill="#191919">later registration 24 h</text>
-<text x="544" y="61.4" font-size="12" fill="#191919" font-weight="600">19,914</text>
+<text x="544" y="80.6" font-size="12" fill="#191919">Attacker: delay every</text>
+<text x="544" y="95.6" font-size="12" fill="#191919">later registration 24 h</text>
+<text x="544" y="110.6" font-size="12" fill="#191919" font-weight="600">16,839</text>
 <text x="544" y="318.0" font-size="12" fill="#191919">Honest: fees of</text>
 <text x="544" y="333.0" font-size="12" fill="#191919">1M registrations</text>
 <text x="544" y="348.0" font-size="12" fill="#191919" font-weight="600">2,000</text>
-<text x="86.0" y="293.3" font-size="12" fill="#191919" text-anchor="start" font-weight="600">5,168</text>
-<text x="191.5" y="202.3" font-size="12" fill="#191919" text-anchor="middle" font-weight="600">8,854</text>
+<text x="86.0" y="342.5" font-size="12" fill="#191919" text-anchor="start" font-weight="600">2,093</text>
+<text x="191.5" y="251.5" font-size="12" fill="#191919" text-anchor="middle" font-weight="600">5,779</text>
 <text x="191.5" y="336.0" font-size="12" fill="#191919" text-anchor="middle" font-weight="600">500</text>
 <text x="78" y="22" font-size="12" fill="#666666">Gas price 1.1 gwei (0.1 base + 1 priority). Attack runs before activation.</text>
 </svg>
