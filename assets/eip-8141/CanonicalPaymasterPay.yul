@@ -30,9 +30,12 @@ object "CanonicalPaymasterPay" {
                 value := verbatim_1i_1o(hex"b0", param)
             }
 
-            // HASCLAIM takes verifier on top of the stack, then key, then msg.
+            // HASCLAIM reads the resolved claim: two lengths, padded owner and signing hash.
             function hasClaim(verifier, key, msg) -> found {
-                found := verbatim_3i_1o(hex"b4", verifier, key, msg)
+                mstore(0, shl(240, 0x2020))
+                mstore(2, key)
+                mstore(34, msg)
+                found := verbatim_3i_1o(hex"b4", verifier, 0, 66)
             }
 
             function invalidProof() {
