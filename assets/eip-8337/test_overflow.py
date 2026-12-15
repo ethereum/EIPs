@@ -98,6 +98,11 @@ TESTS = [
     ("asserts share a CALLDEST",   "36600F575F36600F575F36600F5700BB5F80FD", True),
     ("JUMPI arms meet at CALLDEST", "366005575FBB00", True),
 
+    # --- constraint 5: a demand may not exceed the limit (16 here) ---
+    # the top level pushes n items, and a subroutine pops them all
+    ("demand 16, at the limit",    "5F" * 16 + "6014BC00" + "BB" + "50" * 16 + "BF", False),
+    ("demand 17, over the limit",  "5F" * 17 + "6015BC00" + "BB" + "50" * 17 + "BF", False),
+
     # --- constraint 5: overflow (STACK_LIMIT = 16 in the test build) ---
     ("17 pushes overflow",         "5F" * 17 + "00", False),
     ("16 pushes fit",              "5F" * 16 + "00", True),

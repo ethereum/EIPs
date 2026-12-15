@@ -13,8 +13,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "yul-compiler"))
 
-import aot                                          # noqa: E402
-import jit                                          # noqa: E402
+import naive                                        # noqa: E402
+import opt                                          # noqa: E402
 import stream                                       # noqa: E402
 import harness as H                                 # noqa: E402
 import llvm                                         # noqa: E402
@@ -61,11 +61,15 @@ def interpreter(tag, code, calldata, limit, ir_width=None):
 
 
 def translated(tag, cls, code, calldata, limit):
-    jit.GAS_LIMIT = aot.GAS_LIMIT = limit      # each module's prelude reads its own
+    naive.GAS_LIMIT = limit
     try:
         return H.build(tag, code, calldata, cls(code).translate())
     finally:
-        jit.GAS_LIMIT = aot.GAS_LIMIT = 10_000_000_000
+        naive.GAS_LIMIT = 10_000_000_000
+
+
+def with_table256(code):
+    return stream.Stream256(code, stream.loop_table(code, opt.Opt256))
 
 
 def with_table(code):
@@ -110,17 +114,15 @@ def main(argv):
             ("ir/64", valid, want64,
              lambda g: interpreter("ge_r", new64, cd, g, 64)),
             ("naive/256", valid, want256,
-             lambda g: translated("ge_j", jit.Translate256, new256, cd, g)),
+             lambda g: translated("ge_j", naive.Translate256, new256, cd, g)),
             ("naive/64", valid, want64,
-             lambda g: translated("ge_j", jit.Translate64, new64, cd, g)),
+             lambda g: translated("ge_j", naive.Translate64, new64, cd, g)),
             ("jit, no loop table/64", valid, want64,
              lambda g: translated("ge_s", stream.Stream64, new64, cd, g)),
+            ("jit/256", valid, want256,
+             lambda g: translated("ge_u", with_table256, new256, cd, g)),
             ("jit/64", valid, want64,
              lambda g: translated("ge_t", with_table, new64, cd, g)),
-            ("aot/256", valid, want256,
-             lambda g: translated("ge_a", aot.Translate256, new256, cd, g)),
-            ("aot/64", valid, want64,
-             lambda g: translated("ge_a", aot.Translate64, new64, cd, g)),
         ]
         if H.HAVE_LLVM:
             cells.append(("llvm/256", valid, want256,
