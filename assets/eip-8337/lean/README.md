@@ -56,6 +56,13 @@ Not proven, and so resting on tests and on reading:
   is a transcription, branch for branch, set out in `ALGORITHM.md`.  `Tests.lean` requires it to
   give the Python's verdict on the shared test vectors, which are the
   EIP's own tables, and on twenty thousand random programs.
+* **That every execution of the EVM follows a path.**  `Spec.lean`
+  states the constraints over *paths*, as the EIP does: a position, a
+  depth of the data stack and a return stack, going on by four rules of
+  control flow.  An execution takes one arm of each `JUMPI`, and each
+  instruction changes the depth as the opcode table says, so it is one
+  of the paths.  There is no EVM in these files for that to be proven
+  of.
 * **EIP-8024's immediates.**  The opcode table is the reference's:
   through Prague, with EIP-7979's three instructions.
 

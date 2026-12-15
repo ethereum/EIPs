@@ -308,6 +308,10 @@ Lean checks every step of the proofs.  What is left to trust is:
 * **That the algorithm in Lean is the algorithm in `validator.py`.**
   It is a transcription, tested to give the same verdict on the shared
   vectors and on twenty thousand random programs.
+* **That every execution of the EVM follows a path.**  An execution
+  takes one arm of each `JUMPI`, and each instruction changes the depth
+  as the opcode table says, so it is one of the paths above.  There is
+  no EVM in these files for that to be proven of.
 
 The proofs say nothing of EIP-8024's immediates: the opcode table is
 Prague's, with EIP-7979's three instructions.
