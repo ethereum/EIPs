@@ -22,8 +22,9 @@ code:
 
 A row's name ends in the width of its words: `/256` is the EVM's own
 256 bits, and `/64` uses the 64-bit opcodes.  evmone and ethrex are
-real interpreters, running today's code, and the status quo: evmone
-in the instruction counts, ethrex's interpreter in the Zisk costs.
+real interpreters, running today's code.  evmone's Baseline
+interpreter is the status quo of both tables, the instruction counts
+and the Zisk costs; ethrex's, built for Zisk, is a row of the second.
 `interp` is this harness's own interpreter.  Every other row runs
 code with EIP-7979's instructions, validated, but for the C, which
 runs no EVM code at all.  Every compiled row is measured as if its
@@ -377,6 +378,7 @@ charges for each step, for the operation the step runs, and for each
 memory access by its width and alignment.
 
     VM          mul chain  call tree   xorshift     euclid  store and sum  state machine  fibonacci
+    evmone      279097913  312014223  233832003  468027255      408208346      261692752  212851700
     ethrex      108727363  156323892  133262705  184544407      162788073      149016725  125625787
     interp/256  358358912  545827699  373760696  560779244      572886356      462959866  379551071
     interp/64   323182967  529929020  317095016  515892340      459531564      419893205  362205947
@@ -391,39 +393,47 @@ memory access by its width and alignment.
     c/256        17843025    1348332   16003394    6674350        6364575        4518489   11441013
     c/64          3581178     768019    3147189    5601881        3860072        3842375   10455333
 
-    ratio to ethrex                                                                                    geo mean
-    ethrex            1.0        1.0        1.0        1.0            1.0            1.0        1.0      1.0
-    interp/256        0.3        0.3        0.4        0.3            0.3            0.3        0.3      0.3
-    interp/64         0.3        0.3        0.4        0.4            0.4            0.4        0.3      0.4
-    ir/256            0.3        0.5        0.4        0.5            0.3            0.4        0.5      0.4
-    ir/64             0.7        0.7        0.8        0.8            0.6            0.8        0.8      0.7
-    naive/256         1.0        1.8        1.4        1.7            1.0            1.5        2.0      1.5
-    naive/64         11.9        5.3       11.8       10.6            4.0           10.4        7.4      8.2
-    jit/256           2.8       35.4        2.4        8.1            2.6            9.7        6.0      6.1
-    jit/64           30.9      126.2       37.8       28.4            5.2           23.9       11.9     25.1
-    llvm/256          4.0       31.6        6.6        7.9            2.0            9.4        4.2      6.5
-    llvm/64          34.3      207.0       40.0       27.7            4.7           26.0        6.7     25.2
-    c/256             6.1      115.9        8.3       27.6           25.6           33.0       11.0     20.5
-    c/64             30.4      203.5       42.3       32.9           42.2           38.8       12.0     40.2
+    ratio to evmone                                                                                 geo mean
+    evmone            1.0        1.0        1.0        1.0            1.0            1.0        1.0      1.0
+    ethrex            2.6        2.0        1.8        2.5            2.5            1.8        1.7      2.1
+    interp/256        0.8        0.6        0.6        0.8            0.7            0.6        0.6      0.7
+    interp/64         0.9        0.6        0.7        0.9            0.9            0.6        0.6      0.7
+    ir/256            0.9        1.0        0.8        1.3            0.8            0.8        0.9      0.9
+    ir/64             1.7        1.5        1.4        2.0            1.6            1.4        1.4      1.5
+    naive/256         2.7        3.7        2.5        4.4            2.4            2.7        3.3      3.0
+    naive/64         30.4       10.6       20.7       26.9           10.1           18.4       12.6     17.1
+    jit/256           7.3       70.7        4.2       20.5            6.6           17.1       10.1     12.6
+    jit/64           79.3      252.0       66.3       72.0           13.1           41.9       20.2     52.2
+    llvm/256         10.2       63.0       11.6       20.0            4.9           16.6        7.1     13.6
+    llvm/64          88.1      413.2       70.1       70.2           11.7           45.7       11.3     52.4
+    c/256            15.6      231.4       14.6       70.1           64.1           57.9       18.6     42.6
+    c/64             77.9      406.3       74.3       83.5          105.8           68.1       20.4     83.7
 
-The first row is the status quo here: ethrex's interpreter, built for
-Zisk, on the same kernels ("The status quo", below).  This harness's
-own interpreter costs 2.8x to 3.5x as much.  Against ethrex the naive
-compiler at 256 bits is between 0.97x and 2.0x: ethrex does its
-256-bit arithmetic in Zisk's accelerators, and the compiled code does
-not.  The JIT at 256 bits is 2.4x to 35x cheaper than ethrex.  With
-the 64-bit instructions the naive compiler is 4.0x to 12x cheaper,
-the JIT 5.2x to 126x, and LLVM 4.7x to 207x.  The kernels written in
-C at 64 bits are 12x to 204x cheaper than ethrex; the JIT is between
-0.98x and 1.2x of them on four kernels, 1.6x on the call tree and the
-state machine, and 8.1x on store and sum.
+The first row is the status quo, as in the instruction counts:
+evmone's Baseline interpreter, the same version on the same code,
+built for Zisk ("The status quo", below).  The second is ethrex's
+interpreter, built for Zisk.  It does its 256-bit arithmetic in Zisk's
+accelerators, which evmone does not, and is 1.7x to 2.6x cheaper.
+This harness's own interpreter costs 1.2x to 1.8x as much as evmone.
+The naive compiler at 256 bits is 2.4x to 4.4x cheaper than evmone,
+and the JIT 4.2x to 71x.  With the 64-bit instructions the naive
+compiler is 10x to 30x cheaper, the JIT 13x to 252x, and LLVM 11x to
+413x.  The kernels written in C at 64 bits are 20x to 406x cheaper
+than evmone; the JIT is between 0.98x and 1.2x of them on four
+kernels, 1.6x on the call tree and the state machine, and 8.1x on
+store and sum.
+
+Row against row, the naive compiler at 256 bits is between 0.97x and
+2.0x of ethrex: the compiled code does not use the accelerators.  The
+JIT at 256 bits is 2.4x to 35x cheaper than ethrex, and with the
+64-bit instructions 5.2x to 126x.
 
 Outputs were verified in-VM (the UART echoes the returndata) and
 costs are deterministic across runs.  To reproduce: `sh zisk-setup.sh`
 builds `ziskemu` from the zisk repo at tag v1.4.0-alpha (the script
 says what it needs and why), then `python3 harness.py zisk`, with
-`RV_ETHREX` naming ethrex's guest for its row.  The
-binaries differ from the qemu ones in `zisk.ld`, `-DZISK`,
+`RV_EVMONE_ZISK` and `RV_ETHREX` naming evmone's object and ethrex's
+guest for their rows.  The binaries differ from the qemu ones in `zisk.ld`, `-DZISK`,
 `-mcmodel=medany` and `-march=rv64ima`, since Zisk does not decode
 compressed instructions by default: output through Zisk's UART, exit
 by the same ecall, the stack in Zisk's own stack region.  The ziskemu
@@ -456,10 +466,22 @@ Advanced interpreter was designed for speed on a CPU, and that it
 executes more instructions than Baseline says nothing of how the two
 compare there.
 
-ethrex is the status quo of the Zisk table, evmone not being built
-for Zisk.  ethrex-guest is LambdaClass's stateless block validator
-for zkVMs; its EVM is a threaded interpreter that uses Zisk's
-accelerated 256-bit arithmetic.  Built with its `evm-test` feature,
+For the Zisk table `evmone-setup.sh` builds the same sources again,
+with the same compiler and flags, for bare RV64IMA: Zisk has no
+compressed or floating-point instructions and no operating system.
+`evmone_zisk.cpp` takes the place of the driver and of the C library.
+It is an allocator that never frees, the memory functions in plain C,
+and stubs for evmone's tracing, which needs iostreams and is left out.
+`RV_EVMONE_ZISK` names the object, which the harness links with each
+kernel's code and calldata, as it links every other Zisk binary.  The
+row's cost is the run's VARIABLE cost less that of a run whose code
+is `STOP`, 1.7M.  Output and gas are checked as in the qemu row.
+evmone does its 256-bit arithmetic in software here, as everywhere:
+it makes no use of Zisk's accelerators.
+
+ethrex-guest is LambdaClass's stateless block validator for zkVMs;
+its EVM is a threaded interpreter that uses Zisk's accelerated
+256-bit arithmetic.  Built with its `evm-test` feature,
 its Zisk guest runs one bare frame (`ethrex.py`); `RV_ETHREX` names
 the guest.  The row's cost is the run's VARIABLE cost less that of a
 frame whose code is `STOP`, 4.4M.  A bare frame has no calldata, so
@@ -679,14 +701,16 @@ kernels and the examples:
     native-cost/ the naive compiler in C: what translating costs,
                  and how big compiled code is
     evmone_run.cpp  runs one bytecode in evmone: the evmone rows
-    evmone-setup.sh  builds evmone and evmone_run.cpp for RISC-V
+    evmone_zisk.cpp  the same in Zisk, with the little of a C library
+                 that evmone needs there: the evmone row of that table
+    evmone-setup.sh  builds evmone for RISC-V with each of them
     ethrex.py    runs one bytecode in ethrex's Zisk guest: the ethrex row
     ethrex-setup.sh  builds that guest
 
 Run `sh setup.sh` once, then `python3 harness.py` (or the phases
 `examples`, `counter`, `measure [substring]`, `zisk [substring]`;
-without `RV_EVMONE` and `RV_ETHREX` the tables lack those rows and
-take their ratios to `interp/256`), then the tests above, and
+without `RV_EVMONE`, `RV_EVMONE_ZISK` and `RV_ETHREX` the tables lack
+those rows and take their ratios to their first row), then the tests above, and
 `python3 prefix_table.py` for the prefix table.  The fast TB-log
 counter is checked against plain singlestep counting.  The LLVM cells
 are built when `llc` is present (setup.sh fetches LLVM 15; `RV_LLVM`
