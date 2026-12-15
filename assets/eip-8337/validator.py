@@ -42,7 +42,7 @@ from opcodes import (JUMP, JUMPI, JUMPDEST, CALLSUB, CALLDEST, RETURNSUB,
                      PUSH0, PUSH32, opcode_info, push_value)
 
 STACK_LIMIT = 1024
-OUTER = None          # stands for the entry of top-level code
+OUTER = 0             # the entry of top-level code: the first instruction
 LABEL = "label"       # destination must be a JUMPDEST or a CALLDEST
 ENTRY = "calldest"    # destination must be a CALLDEST
 

@@ -1,0 +1,5 @@
+name = "eip8337"
+defaultTargets = ["EIP8337"]
+
+[[lean_lib]]
+name = "EIP8337"

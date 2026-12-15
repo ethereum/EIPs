@@ -33,6 +33,7 @@ TESTS = [
     ("subroutine at end (EIP)",    "600556BBBF5B6003BC", True),
 
     # --- constraint 1: opcodes ---
+    ("no code",                    "", False),
     ("lone STOP",                  "00", True),
     ("undefined opcode",           "21", False),
     ("INVALID is valid",           "FE", True),
