@@ -1,5 +1,5 @@
 ---
-eip: TBD
+eip: 8559
 title: leanXMSS Signing Protection Interchange
 description: A JSON interchange format for leanXMSS validators and builders to migrate signing protection data between clients.
 author: Manu Nalepa (@nalepae)
