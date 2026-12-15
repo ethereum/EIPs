@@ -2,7 +2,7 @@
 /// because Solidity cannot emit `TXPARAM`, `HASCLAIM`, or `APPROVE`.
 ///
 /// Calldata is two words: `owner || verifier`. If the transaction proves the claim
-/// `(verifier, owner, compute_sig_hash(tx))`, i.e. `owner`'s signature over the canonical signature hash,
+/// `0x2020 || leftpad32(owner) || compute_sig_hash(tx)` under `verifier`, i.e. `owner`'s signature over the canonical signature hash,
 /// the helper calls `APPROVE(APPROVE_PAYMENT)`, which under `DELEGATECALL` approves the calling paymaster
 /// as payer. Otherwise it reverts with `InvalidProof()`, or halts outside a frame transaction.
 ///
