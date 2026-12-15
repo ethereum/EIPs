@@ -5,7 +5,8 @@
     "sigHash": "0xafa279cff409f933fc1c7551c08bf7ec5f7cc35124f6d8ac62ccb7aa8578aa8d",
     "proofDigests": [],
     "witnessHash": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
-    "txHash": "0x4a9d8f6d79d68cce3718e08df2317e39e5422098d54fbd4faa4fa37102d415a0"
+    "txHash": "0x4a9d8f6d79d68cce3718e08df2317e39e5422098d54fbd4faa4fa37102d415a0",
+    "wideSigHash": "0xafa279cff409f933fc1c7551c08bf7ec5f7cc35124f6d8ac62ccb7aa8578aa8d0d1c2910dcf52fc2"
   },
   {
     "name": "single-key-empty-proof",
@@ -15,7 +16,8 @@
       "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
     ],
     "witnessHash": "0x10ca3eff73ebec87d2394fc58560afeab86dac7a21f5e402ea0a55e5c8a6758f",
-    "txHash": "0xe2e31bf642159dad68d689fdd0f7fabd934687708199bd59223b5e0873926f72"
+    "txHash": "0xe2e31bf642159dad68d689fdd0f7fabd934687708199bd59223b5e0873926f72",
+    "wideSigHash": "0x107586650e4a5fc0c71fdbaa8db42dd2348cf86a871d4d5053f972542c1f8e66d1f5deba366d9acb"
   },
   {
     "name": "mixed",
@@ -37,7 +39,8 @@
           "proof": "0x0002"
         }
       ]
-    }
+    },
+    "wideSigHash": "0xb36d4cb56a9c2515ed93b45c7dd191913534acaed983d68751800c079d34b519501ee36d7c09434d"
   },
   {
     "name": "different-keys",
@@ -48,7 +51,8 @@
       "0x3f36a6d26b0e24b34ebff24e48cf83e846d3c7e6f8fc24b4c3536e4be3fe6e5b"
     ],
     "witnessHash": "0xef7e3d8196c47f96bce16b7384851b2f72df40e2ef39c1e3f778bc1e4e3dc9b2",
-    "txHash": "0xb51a4c4d7320b4275b3d5ac3f54af7a30d0359230993370aa9ebae3bbf639afb"
+    "txHash": "0xb51a4c4d7320b4275b3d5ac3f54af7a30d0359230993370aa9ebae3bbf639afb",
+    "wideSigHash": "0x2f5806d2bcc45622d926021a744c0b98a2ddf50d41a4ab6690a3c9a407778ba6f94c7ac13fe78fb2"
   },
   {
     "name": "single-use",
@@ -59,7 +63,8 @@
       "0x3f36a6d26b0e24b34ebff24e48cf83e846d3c7e6f8fc24b4c3536e4be3fe6e5b"
     ],
     "witnessHash": "0xef7e3d8196c47f96bce16b7384851b2f72df40e2ef39c1e3f778bc1e4e3dc9b2",
-    "txHash": "0xbe08f626d00488a940f757281dca4771d204105f2ca75d7e376ce0b11c418f5a"
+    "txHash": "0xbe08f626d00488a940f757281dca4771d204105f2ca75d7e376ce0b11c418f5a",
+    "wideSigHash": "0x9c428d4c52587c054976c45bc2606c948b2bbc73e2bd94966b00dbc59296d7ba8d03fee21bb131bc"
   },
   {
     "name": "replace-sighash-proof",
@@ -70,7 +75,8 @@
       "0x3f36a6d26b0e24b34ebff24e48cf83e846d3c7e6f8fc24b4c3536e4be3fe6e5b"
     ],
     "witnessHash": "0x529e2c9a8c1a79af4f9a0896205a1504eecab91a5702bfe38a49c75495658272",
-    "txHash": "0x76948d5aa31a3e1eed7aa79a8001f91f2eb852c2675a60dc6215bebba367f97e"
+    "txHash": "0x76948d5aa31a3e1eed7aa79a8001f91f2eb852c2675a60dc6215bebba367f97e",
+    "wideSigHash": "0xb36d4cb56a9c2515ed93b45c7dd191913534acaed983d68751800c079d34b519501ee36d7c09434d"
   },
   {
     "name": "replace-explicit-proof",
@@ -81,6 +87,7 @@
       "0x49d03a195e239b52779866b33024210fc7dc66e9c2998975c0aa45c1702549d5"
     ],
     "witnessHash": "0xbaffc1e6f31bbe4c1f834a7777eaecaa1b8006fd6618056a95b7b9f2cab43773",
-    "txHash": "0x4de9cd83c3de795536d225c2698ae757872470eb70b0c52c1d34d4dc32d69954"
+    "txHash": "0x4de9cd83c3de795536d225c2698ae757872470eb70b0c52c1d34d4dc32d69954",
+    "wideSigHash": "0xb36d4cb56a9c2515ed93b45c7dd191913534acaed983d68751800c079d34b519501ee36d7c09434d"
   }
 ]
