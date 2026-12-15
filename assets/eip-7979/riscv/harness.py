@@ -1,16 +1,45 @@
-"""The 2x2 measurement: interpretation vs AOT, 256-bit vs 64-bit.
+"""EIP-7979's instructions, validated, and the 64-bit instructions,
+alone and together, by every way of running the code that is here.
 
-Cells:
-  interp/256  legacy bytecode on the baseline interpreter — status quo
-  interp/64   EVM64 bytecode on the same interpreter — EVM64 alone
-  aot/256     validated 7979 bytecode translated to RISC-V — validation alone
-  aot/64      both proposals composed
+Baselines (rows of real interpreters, on today's code; each is the
+status quo of its table when present, and the ratios are taken to it):
+  evmone      evmone's Baseline interpreter, in the qemu tables
+  evmone/adv  evmone's Advanced interpreter, the same
+              (RV_EVMONE names the binary evmone-setup.sh builds)
+  ethrex      ethrex's interpreter, in the Zisk tables
+              (RV_ETHREX names the guest ethrex-setup.sh builds)
+
+Cells (one row each in the tables; kernels are the columns).  A name
+ends in the width of its words: /256 is today's EVM, /64 uses the
+proposed 64-bit opcodes.  The interp cells run today's code; the rest
+run code with EIP-7979's instructions, validated:
+  interp/256  this harness's own interpreter
+  interp/64   the same interpreter
+  ir/256      translated at deploy to a register code, then interpreted
+  ir/64       the same
+  naive/256   compiled naively, each instruction by itself, from a
+              template, in one pass (naive.py)
+  naive/64    the same
+  jit/256     the streaming JIT: compiled a block at a time, as the
+              code first runs, from the tables kept at deploy
+              (stream.py).  A value that fits 64 bits is in a machine
+              register; a wider one is in memory, its arithmetic the
+              interpreter's own (u256.c)
+  jit/64      the same, every value in a register
+  llvm/256    compiled ahead of time by LLVM at -O2, with no bound on
+              compile time: a practical target that is hard to beat
+  llvm/64     the same
+              (the llvm cells need LLVM with the RISC-V target)
+  c/256       hand-written C: the kernel itself in C, never EVM code,
+              with gas and a call depth limit, its values 256 bits wide
+              (kernels256.c)
+  c/64        the same at 64 bits (kernels.c)
 
 The metric is executed RISC-V instructions, counted exactly by qemu
-(-singlestep -d nochain,exec).  RISC-V instruction count is the
-proving-cost proxy for RISC-V zkVMs (SP1, RISC Zero) and a rough
-native-throughput proxy; it ignores memory hierarchy and branch
-prediction.  Deploy-time costs (validation, translation) are not in
+(-singlestep -d nochain,exec).  RISC-V instruction count is a proxy
+for proving cost in a RISC-V zkVM (the `zisk` phase reports one
+zkVM's own cost) and a rough proxy for native throughput; it ignores
+memory hierarchy and branch prediction.  Deploy-time costs (validation, translation) are not in
 the counts — they are one-time and measured in EIP-8337's native-cost/ assets.
 
 Correctness first: every cell of every program must produce the same
@@ -24,6 +53,7 @@ validator; the legacy ones must fail it.
 Toolchain: riscv64 cross gcc + qemu-user, paths via environment or
 the defaults below (see README.md for non-root setup from .debs).
 """
+import math
 import os
 import subprocess
 import sys
@@ -32,13 +62,137 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "yul-compiler"))
 
-from compile import compile_yul                     # noqa: E402
 from run7979 import execute                         # noqa: E402
-from evm64 import compile_yul64                     # noqa: E402
-from aot import Translate64, Translate256           # noqa: E402
+from asm import Hand                                # noqa: E402
+from evm64 import compile_yul, compile_yul64        # noqa: E402
+from naive import Translate64, Translate256           # noqa: E402
+from stream import Stream64, Stream256, loop_table     # noqa: E402
+from opt import Opt256                              # noqa: E402
 from ir import translate_ir, ir_ops_h               # noqa: E402
+from llvm import translate_llvm                     # noqa: E402
 import validator                            # noqa: E402
+import ethrex                               # noqa: E402
 from test_translator import EXAMPLES                # noqa: E402
+
+# programs of our own, in test_translator's form, for cases the
+# translators' virtual stacks must get right
+MORE_EXAMPLES = [
+    ("call then loop", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let k := 7
+        let z := bump(n)
+        for {} lt(z, n) {} {
+            s := add(s, k)
+            z := add(z, 1)
+        }
+        s := add(s, z)
+    }
+    function bump(x) -> y { y := add(x, 2) }
+}
+""", [(10, 12), (20, 22)]),            # (calldata, result) as ints
+    ("loop around a call", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let k := 3
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            s := add(s, big(i, k))
+        }
+    }
+    function big(x, m) -> y {
+        for { let j := 0 } lt(j, m) { j := add(j, 1) } {
+            y := add(y, mul(x, j))
+            y := add(y, 1)
+            y := xor(y, shl(3, j))
+            y := add(y, mod(y, 7))
+            y := sub(y, div(y, 5))
+            y := or(y, and(j, 1))
+        }
+    }
+}
+""", [(0, 0), (4, 47)]),
+    ("leave in a loop", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        s := 1
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            s := add(s, i)
+            if eq(s, 7) { leave }
+        }
+        s := add(s, 100)
+    }
+}
+""", [(2, 102), (10, 7)]),
+    ("nested loops", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let t := 0
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            let u := 0
+            for { let j := 0 } lt(j, i) { j := add(j, 1) } {
+                u := add(u, j)
+                t := add(t, 1)
+            }
+            s := add(s, u)
+        }
+        s := add(s, mul(t, 1000))
+    }
+}
+""", [(1, 0), (4, 6004)]),
+    ("many variables", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let a := 1
+        let b := 2
+        let c := 3
+        let d := 4
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            a := add(a, b)
+            b := add(b, c)
+            c := add(c, d)
+            d := add(d, a)
+            s := add(s, add(a, d))
+        }
+    }
+}
+""", [(1, 10), (3, 88)]),
+    ("memory in a loop", """
+{
+    let n := calldataload(0)
+    let r := run(n)
+    mstore(0, r)
+    return(0, 32)
+    function run(n) -> s {
+        let w := 5
+        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+            mstore(mul(i, 32), mul(w, w))
+            w := add(w, mload(mul(i, 32)))
+            s := add(s, w)
+        }
+    }
+}
+""", [(1, 30), (2, 960)]),
+]
 
 GCC = os.environ.get("RV_GCC", (
     "/tmp/rv/usr/bin/riscv64-linux-gnu-gcc-11"
@@ -47,8 +201,17 @@ GCC = os.environ.get("RV_GCC", (
 QEMU = os.environ.get("RV_QEMU", "/tmp/rv/usr/bin/qemu-riscv64")
 ZISKEMU = os.environ.get("RV_ZISKEMU",
                          "/tmp/zisk-src/target/release/ziskemu")
+LLVM = os.environ.get("RV_LLVM", "/tmp/rv/usr/lib/llvm-15/bin")
+HAVE_LLVM = os.path.exists(os.path.join(LLVM, "llc"))
+EVMONE = os.environ.get("RV_EVMONE")      # evmone-run (evmone-setup.sh)
+EVMONE_ROWS = [("evmone", "baseline"), ("evmone/adv", "advanced")]
+EVM_GAS = 10_000_000_000
+LLC_FLAGS = ("-O2 -mtriple=riscv64-unknown-linux-gnu -mattr=+m,+a,+f,+d,+c"
+             " -target-abi=lp64d").split()
+ZLLC_FLAGS = ("-O2 -mtriple=riscv64-unknown-linux-gnu -mattr=+m,+a"
+              " -target-abi=lp64").split()
 CFLAGS = "-O2 -static -nostdlib -nostartfiles -ffreestanding".split()
-ZFLAGS = ["-DZISK", "-mcmodel=medany"]
+ZFLAGS = ["-DZISK", "-mcmodel=medany", "-march=rv64ima", "-mabi=lp64"]
 BUILD = os.environ.get("RV_BUILD", "/tmp/rvbuild")
 ENV = dict(os.environ,
            LD_LIBRARY_PATH=os.environ.get("RV_LIBS",
@@ -61,10 +224,17 @@ def word(v):
     return v.to_bytes(32, "big")
 
 
-# Measurement kernels: workloads big enough that counts are signal.
-# matmul: two 16x16 matrices of 64-bit values in memory, a word per
-# element, their product by a dot-product subroutine, and a checksum.
-# Values wrap modulo the word size; the oracle below wraps with them.
+# Measurement kernels: workloads big enough that counts are signal,
+# each exercising a different part of the machine.  Values wrap modulo
+# the word size; the oracles below wrap with them.
+#   mul chain      the multiplier and the ALU on a dependent chain
+#   call tree      calls and returns: seven of each per iteration
+#   xorshift       the shifter and the logic unit: the hash mixer's mix
+#   euclid         the divider, in a data-dependent loop, called per pair
+#   store and sum  the memory unit alone: n words stored, then summed
+#   state machine  jumps between states: the 3n + 1 walk, each state a
+#                  subroutine that the last one jumps or falls into
+#   fibonacci      calls that cannot be compiled away: the recursion
 def mulchain_oracle(n, mask):
     s = 0
     for i in range(n):
@@ -79,17 +249,85 @@ def calls_oracle(n, mask):
     return s
 
 
-def matmul_oracle(n, mask):
-    a = [[(i + j + 1) & mask for j in range(n)] for i in range(n)]
-    b = [[(i * j + 1) & mask for j in range(n)] for i in range(n)]
-    h = 0
-    for i in range(n):
-        for j in range(n):
-            s = 0
-            for k in range(n):
-                s = (s + a[i][k] * b[k][j]) & mask
-            h = (h * 31 + s) & mask
-    return h
+def xorshift_oracle(n, mask):
+    x = 0x5851F42D4C957F2D
+    for _ in range(n):
+        x ^= (x << 13) & mask
+        x ^= x >> 7
+        x ^= (x << 17) & mask
+    return x
+
+
+def euclid_oracle(n, mask):
+    s = 0
+    for i in range(1, n):
+        a, b = i * i + 1, 3 * i + 7
+        while b:
+            a, b = b, a % b
+        s = (s + a) & mask
+    return s
+
+
+def sum_oracle(n, mask):
+    return (n * (n + 1) // 2) & mask
+
+
+def walk_oracle(n, mask):
+    total = 0
+    for i in range(1, n + 1):
+        while i > 1:
+            i = i // 2 if i % 2 == 0 else 3 * i + 1
+            total += 1
+    return total & mask
+
+
+def fib_oracle(n, mask):
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a & mask
+
+
+# The state machine is assembled by hand (asm.py): the compiler makes
+# every transfer between subroutines a call.  run(n) adds up, for i
+# from n down to 1, the steps of the 3n + 1 walk from i to 1.  The walk
+# is a machine of four states -- START, TEST, EVEN and ODD -- and HALT.
+# In the EIP-7979 code each is a subroutine, entered by a jump or by
+# falling into it, and HALT's RETURNSUB returns to START's caller.  In
+# the legacy code they are blocks, and HALT's return is a dynamic jump.
+OUT = "push0 mstore push 32 push0 return"
+STATES = """
+    TEST: {dest} push 2 dup3 lt push @HALT jumpi   ; n s: done at 1
+          dup2 push 1 and push @ODD jumpi           ; odd?
+    EVEN: {dest} swap1 push 1 shr                 ; n / 2
+          swap1 push 1 add push @TEST jump
+     ODD: {dest} swap1 push 3 mul push 1 add      ; 3n + 1
+          swap1 push 1 add push @TEST jump
+"""
+MACHINE = Hand(legacy="""
+          push @BACK push0 calldataload push @RUN jump
+    BACK: jumpdest """ + OUT + """
+     RUN: jumpdest push 0 swap1                     ; total i
+    NEXT: jumpdest dup1 iszero push @DONE jumpi
+          push @HERE dup2 push @START jump          ; steps of the walk from i
+    HERE: jumpdest swap1 swap2 add swap1            ; total + steps, i
+          push 1 swap1 sub push @NEXT jump          ; i - 1
+    DONE: jumpdest pop swap1 jump
+   START: jumpdest push 0                           ; n s, and on into TEST
+""" + STATES.format(dest="jumpdest") + """
+    HALT: jumpdest swap1 pop swap1 jump             ; s, to the return address
+""", new="""
+          push0 calldataload push @RUN callsub """ + OUT + """
+     RUN: calldest push 0 swap1                     ; total i
+    NEXT: jumpdest dup1 iszero push @DONE jumpi
+          dup1 push @START callsub                  ; steps of the walk from i
+          swap1 swap2 add swap1                     ; total + steps, i
+          push 1 swap1 sub push @NEXT jump          ; i - 1
+    DONE: jumpdest pop returnsub
+   START: calldest push 0                           ; n s, and on into TEST
+""" + STATES.format(dest="calldest") + """
+    HALT: calldest swap1 pop returnsub              ; s, to START's caller
+""")
 
 
 KERNELS = [
@@ -116,32 +354,60 @@ KERNELS = [
         }
     }""", word(1500), calls_oracle, 1500),
 
-    ("matmul", """{
-        let n := calldataload(0)
-        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
-            for { let j := 0 } lt(j, n) { j := add(j, 1) } {
-                mstore(mul(add(mul(i, n), j), 32), add(add(i, j), 1))
-                mstore(add(0x2000, mul(add(mul(i, n), j), 32)), add(mul(i, j), 1))
-            }
-        }
-        for { let i := 0 } lt(i, n) { i := add(i, 1) } {
-            for { let j := 0 } lt(j, n) { j := add(j, 1) } {
-                mstore(add(0x4000, mul(add(mul(i, n), j), 32)), dot(i, j, n))
-            }
-        }
-        let h := 0
-        for { let i := 0 } lt(i, mul(n, n)) { i := add(i, 1) } {
-            h := add(mul(h, 31), mload(add(0x4000, mul(i, 32))))
-        }
-        mstore(0, h)
+    ("xorshift", """{
+        mstore(0, mix(calldataload(0)))
         return(0, 32)
-        function dot(i, j, n) -> s {
-            for { let k := 0 } lt(k, n) { k := add(k, 1) } {
-                s := add(s, mul(mload(mul(add(mul(i, n), k), 32)),
-                                mload(add(0x2000, mul(add(mul(k, n), j), 32)))))
+        function mix(n) -> x {
+            x := 0x5851f42d4c957f2d
+            for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+                x := xor(x, shl(13, x))
+                x := xor(x, shr(7, x))
+                x := xor(x, shl(17, x))
             }
         }
-    }""", word(16), matmul_oracle, 16),
+    }""", word(3000), xorshift_oracle, 3000),
+
+    ("euclid", """{
+        mstore(0, gcds(calldataload(0)))
+        return(0, 32)
+        function gcd(a, b) -> g {
+            for {} b {} {
+                let t := mod(a, b)
+                a := b
+                b := t
+            }
+            g := a
+        }
+        function gcds(n) -> s {
+            for { let i := 1 } lt(i, n) { i := add(i, 1) } {
+                s := add(s, gcd(add(mul(i, i), 1), add(mul(i, 3), 7)))
+            }
+        }
+    }""", word(1000), euclid_oracle, 1000),
+
+    ("store and sum", """{
+        mstore(0, sum(calldataload(0)))
+        return(0, 32)
+        function sum(n) -> s {
+            for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+                mstore(mul(i, 32), add(i, 1))
+            }
+            for { let i := 0 } lt(i, n) { i := add(i, 1) } {
+                s := add(s, mload(mul(i, 32)))
+            }
+        }
+    }""", word(3000), sum_oracle, 3000),
+
+    ("state machine", MACHINE, word(150), walk_oracle, 150),
+
+    ("fibonacci", """{
+        mstore(0, fib(calldataload(0)))
+        return(0, 32)
+        function fib(n) -> r {
+            if lt(n, 2) { r := n leave }
+            r := add(fib(sub(n, 1)), fib(sub(n, 2)))
+        }
+    }""", word(17), fib_oracle, 17),
 ]
 
 
@@ -155,10 +421,12 @@ def compile_objects(zisk=False):
     with open(os.path.join(BUILD, "ir_ops.h"), "w") as f:
         f.write(ir_ops_h())
     suffix, extra0 = ("_z", ZFLAGS) if zisk else ("", [])
-    for src in ("interp.c", "runtime.c"):
+    # u256.c leaves alone the registers the 256-bit compiler keeps values in
+    fixed = ["-ffixed-" + reg for reg in Opt256.FIXED]
+    for src in ("interp.c", "runtime.c", "u256.c"):
         obj = os.path.join(BUILD, src.replace(".c", suffix + ".o"))
-        r = sh(GCC + CFLAGS + extra0 + ["-Wall", "-c", "-o", obj,
-                                        os.path.join(HERE, src)])
+        r = sh(GCC + CFLAGS + extra0 + (fixed if src == "u256.c" else []) +
+               ["-Wall", "-c", "-o", obj, os.path.join(HERE, src)])
         assert r.returncode == 0, r.stderr
     obj = os.path.join(BUILD, f"interp_p{suffix}.o")
     r = sh(GCC + CFLAGS + extra0 + ["-Wall", "-DPREFIX64", "-c", "-o", obj,
@@ -184,7 +452,7 @@ def prog_data(code, calldata):
 
 def build(tag, code, calldata, asm=None, ir_width=None, zisk=False,
           prefix=False):
-    """Link a bytecode-interpreter binary (default), an AOT binary
+    """Link a bytecode-interpreter binary (default), a translated binary
     (asm given), or an IR-interpreter binary (ir_width given) — for
     qemu, or for the Zisk zkVM (zisk=True)."""
     suffix = "_z" if zisk else ""
@@ -198,7 +466,7 @@ def build(tag, code, calldata, asm=None, ir_width=None, zisk=False,
         s = os.path.join(BUILD, f"{tag}.s")
         with open(s, "w") as f:
             f.write(asm)
-        parts.append(s)
+        parts += [s, os.path.join(BUILD, f"u256{suffix}.o")]   # for 256-bit values
     elif ir_width is not None:
         pi = os.path.join(BUILD, f"{tag}_ir.c")
         with open(pi, "w") as f:
@@ -212,18 +480,44 @@ def build(tag, code, calldata, asm=None, ir_width=None, zisk=False,
     return out
 
 
+def build_llvm(tag, code, calldata, width, zisk=False):
+    """The LLVM row: validated code through llvm.py, then opt -O2
+    and llc -O2 — the optimizing compiler a chain that does not pay
+    for compile time could run, or a client could run offline on
+    precompiles written as EVM code.  Needs LLVM with the RISC-V
+    target (setup.sh fetches it)."""
+    ll = os.path.join(BUILD, f"{tag}.ll")
+    with open(ll, "w") as f:
+        f.write(translate_llvm(code, width))
+    opt = os.path.join(BUILD, f"{tag}.opt.ll")
+    r = sh([os.path.join(LLVM, "opt"), "-O2", "-S",
+            "-mtriple=riscv64-unknown-linux-gnu", ll, "-o", opt])
+    assert r.returncode == 0, f"{tag}: {r.stderr}"
+    s = os.path.join(BUILD, f"{tag}.llc.s")
+    flags = (ZLLC_FLAGS + ["-code-model=medium"]) if zisk else LLC_FLAGS
+    r = sh([os.path.join(LLVM, "llc")] + flags + [opt, "-o", s])
+    assert r.returncode == 0, f"{tag}: {r.stderr}"
+    return build(tag, code, calldata, open(s).read(), zisk=zisk)
+
+
 def run_binary(path):
     r = sh([QEMU, path])
     return r.stdout.strip()
 
 
-def count_instructions(path):
+def count_instructions(path, args=(), fixed=False, stdout=None):
     """Exact executed-instruction count: -d nochain,exec logs every executed
     translation block, -d in_asm gives each block's instruction count.
-    Equivalent to -singlestep counting (verified) but ~10x faster."""
+    Equivalent to -singlestep counting (verified) but ~10x faster.
+    fixed runs qemu with address-space randomization off, for a binary
+    whose C library's start-up otherwise varies by a few instructions.
+    stdout, a list, receives what the program printed."""
     log = os.path.join(BUILD, "qemu.log")
-    r = sh([QEMU, "-d", "nochain,exec,in_asm", "-D", log, path])
+    pre = ["setarch", os.uname().machine, "-R"] if fixed else []
+    r = sh(pre + [QEMU, "-d", "nochain,exec,in_asm", "-D", log, path, *args])
     assert r.returncode == 0, f"count run failed: {r.stderr}"
+    if stdout is not None:
+        stdout.append(r.stdout.strip())
     sizes, total = {}, 0
     with open(log, errors="replace") as f:
         it = iter(f)
@@ -246,8 +540,79 @@ def count_instructions(path):
     return total
 
 
+_evmone_startup = {}
+
+
+def evmone(mode, code, calldata):
+    """One run of code in evmone's `mode` interpreter.  Returns the
+    instructions executed, less those of a run whose code is STOP --
+    the process's start-up, the driver and the VM's creation -- with
+    the gas used and the output.  The count includes evmone's analysis
+    of the code."""
+    def run(code, calldata):
+        p = os.path.join(BUILD, "evmone-code.hex")
+        with open(p, "w") as f:
+            f.write(code.hex())
+        out = []
+        n = count_instructions(EVMONE, [mode, p, calldata.hex(), str(EVM_GAS)],
+                               fixed=True, stdout=out)
+        f = out[0].split()
+        assert f[1] == "0", f"evmone: {out[0]}"
+        return n, int(f[3]), f[5] if len(f) > 5 else ""
+    if mode not in _evmone_startup:
+        _evmone_startup[mode] = run(b"\x00", b"")[0]
+    n, gas, out = run(code, calldata)
+    return n - _evmone_startup[mode], gas, out
+
+
+def measure_evmone(name, src, calldata, want):
+    """The evmone rows for one kernel: today's code, the result checked
+    against the oracle and the gas against run7979.py's."""
+    code = compile_yul(src, "legacy")
+    _, _, gas = execute(code, calldata, gas_limit=EVM_GAS)
+    counts = {}
+    for row, mode in EVMONE_ROWS:
+        n, used, out = evmone(mode, code, calldata)
+        assert out == want, f"{name} [{row}]: {out}"
+        assert used == gas, f"{name} [{row}]: gas {used}, not {gas}"
+        counts[row] = n
+    return counts
+
+
+def measure_ethrex(name, src, n, want):
+    """The ethrex row for one kernel: its Zisk cost, less that of a
+    frame whose code is STOP."""
+    code = compile_yul(ethrex.constant_argument(src, n), "legacy")
+    _, _, gas = execute(code, b"", gas_limit=EVM_GAS)
+    empty = ethrex.run(ZISKEMU, b"\x00", ENV)[0]
+    cost, _, ok, used, digest = ethrex.run(ZISKEMU, code, ENV)
+    assert ok and digest == ethrex.keccak256(bytes.fromhex(want)), \
+        f"{name} [ethrex]"
+    assert used == gas, f"{name} [ethrex]: gas {used}, not {gas}"
+    return cost - empty
+
+
+def build_c(k, calldata, zisk=False, bits=64, four=False):
+    """The c/64 or c/256 cell of kernel number k: kernels.c or
+    kernels256.c, by the same compiler and with the same runtime as
+    the other cells.  four: kernels256.c's second writing alone."""
+    suffix = "_z" if zisk else ""
+    extra = ZFLAGS + ["-T", os.path.join(HERE, "zisk.ld")] if zisk else []
+    pd = os.path.join(BUILD, f"c{k}{suffix}_pd.c")
+    with open(pd, "w") as f:
+        f.write(prog_data(b"\x00", calldata))
+    out = os.path.join(BUILD, f"c{bits}_{k}{suffix}{'_four' * four}")
+    src = "kernels.c" if bits == 64 else "kernels256.c"
+    r = sh(GCC + CFLAGS + extra + ["-DFOUR"] * four +
+           ["-Wall", f"-DKERNEL={k}", "-I", BUILD, "-o", out,
+            os.path.join(HERE, src), pd,
+            os.path.join(BUILD, f"runtime{suffix}.o")])
+    assert r.returncode == 0, f"c/{bits} {k}: {r.stderr}"
+    return out
+
+
 def cells(name, src, calldata, zisk=False):
-    """Build all six binaries for one program; return {cell: path}."""
+    """Build every cell's binary for one program; return {cell: path}."""
     leg256 = compile_yul(src, "legacy")
     new256 = compile_yul(src, "7979")
     leg64 = compile_yul64(src, "legacy")
@@ -263,21 +628,36 @@ def cells(name, src, calldata, zisk=False):
                             zisk=z),
         "ir/64":      build(f"{t}_r64", new64, calldata, ir_width=64,
                             zisk=z),
-        "aot/256":    build(f"{t}_a256", new256, calldata,
+        "naive/256":  build(f"{t}_j256", new256, calldata,
                             Translate256(new256).translate(), zisk=z),
-        "aot/64":     build(f"{t}_a64", new64, calldata,
+        "naive/64":   build(f"{t}_j64", new64, calldata,
                             Translate64(new64).translate(), zisk=z),
+        "jit/256":    build(f"{t}_t256", new256, calldata,
+                            Stream256(new256, loop_table(new256, Opt256)
+                                      ).translate(), zisk=z),
+        "jit/64":     build(f"{t}_t64", new64, calldata,
+                            Stream64(new64, loop_table(new64)).translate(),
+                            zisk=z),
+        **({"llvm/256": build_llvm(f"{t}_l256", new256, calldata, 256,
+                                   zisk=z),
+            "llvm/64": build_llvm(f"{t}_l64", new64, calldata, 64, zisk=z)}
+           if HAVE_LLVM else {}),
     }
 
 
 CELL_ORDER = ["interp/256", "interp/64", "ir/256", "ir/64",
-              "aot/256", "aot/64"]
+              "naive/256", "naive/64", "jit/256", "jit/64",
+              ] + \
+    (["llvm/256", "llvm/64"] if HAVE_LLVM else [])
 
 
 def check_examples():
-    """All 8 test_translator programs, all 4 cells, exact agreement."""
+    """All 8 test_translator programs and our own, all cells, exact
+    agreement."""
     failures = 0
-    for name, src, cases in EXAMPLES:
+    more = [(n, s, [(word(c), word(r)) for c, r in cases])
+            for n, s, cases in MORE_EXAMPLES]
+    for name, src, cases in EXAMPLES + more:
         for calldata, expected in cases:
             bins = cells(name, src, calldata)
             exp256 = expected.hex()
@@ -300,7 +680,7 @@ def check_examples():
 def check_counter():
     """The TB-log counter must agree with plain singlestep counting."""
     name, src, cases = EXAMPLES[0]
-    path = cells(name, src, cases[0][0])["aot/64"]
+    path = cells(name, src, cases[0][0])["naive/64"]
     r = subprocess.run(
         f"{QEMU} -singlestep -d nochain,exec {path} 2>&1 >/dev/null"
         f" | grep -c '^Trace'",
@@ -310,10 +690,31 @@ def check_counter():
     print(f"counter check: {fast} instructions both ways")
 
 
+def print_table(title, table):
+    """VMs as rows, kernels as columns: the counts, then the ratio of
+    each VM to the status quo -- the first row, a real interpreter when
+    one is present -- and the geometric mean of a row's ratios, a
+    crude mark of its merit.  table is {kernel: {row: count}}."""
+    names = list(table)
+    rows = list(table[names[0]])
+    w = max(len(n) for n in names) + 2
+    print(f"\n{title}\n")
+    print(f"{'VM':12s}" + "".join(f"{n:>{w}s}" for n in names))
+    for cell in rows:
+        print(f"{cell:12s}" + "".join(f"{table[n][cell]:{w}d}" for n in names))
+    print(f"\nratio to {rows[0]}")
+    print(f"{'VM':12s}" + "".join(f"{n:>{w}s}" for n in names)
+          + f"{'geo mean':>{w}s}")
+    for cell in rows:
+        ratios = [table[n][rows[0]] / table[n][cell] for n in names]
+        mean = math.prod(ratios) ** (1 / len(ratios))
+        print(f"{cell:12s}" + "".join(f"{r:{w}.1f}" for r in ratios)
+              + f"{mean:{w}.1f}")
+
+
 def measure(which=None):
-    head = " ".join(f"{c:>11s}" for c in CELL_ORDER)
-    print(f"\n{'kernel':12s} {head}   ratios vs interp/256")
-    for name, src, calldata, oracle, n in KERNELS:
+    table = {}
+    for k, (name, src, calldata, oracle, n) in enumerate(KERNELS):
         if which is not None and which not in name:
             continue
         bins = cells(name, src, calldata)
@@ -321,17 +722,24 @@ def measure(which=None):
         exp64 = word(oracle(n, MASK64)).hex()
         want = {c: exp64 if c.endswith("/64") else exp256
                 for c in CELL_ORDER}
-        counts = {}
+        counts = measure_evmone(name, src, calldata, exp256) if EVMONE else {}
         for cell in CELL_ORDER:
             got = run_binary(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got}"
             counts[cell] = count_instructions(bins[cell])
-        again = count_instructions(bins["aot/64"])
-        assert again == counts["aot/64"], "counts must be deterministic"
-        base = counts["interp/256"]
-        row = " ".join(f"{counts[c]:11d}" for c in CELL_ORDER)
-        ratios = " ".join(f"{base / counts[c]:5.1f}x" for c in CELL_ORDER)
-        print(f"{name:12s} {row}   {ratios}")
+        again = count_instructions(bins["naive/64"])
+        assert again == counts["naive/64"], "counts must be deterministic"
+        for bits, exp in ((256, exp256), (64, exp64)):
+            c = build_c(k, calldata, bits=bits)
+            assert run_binary(c) == exp, f"{name} [c/{bits}]"
+            counts[f"c/{bits}"] = count_instructions(c)
+        assert run_binary(build_c(k, calldata, bits=256, four=True)) \
+            == exp256, f"{name} [c/256, in four limbs]"
+        table[name] = counts
+        print(f"measured {name}: " +
+              " ".join(f"{c}={counts[c]}" for c in counts))
+    print_table("executed RISC-V instructions (qemu)", table)
+    return table
 
 
 def run_zisk(path):
@@ -341,22 +749,20 @@ def run_zisk(path):
 
 
 def count_zisk(path):
-    """Zisk steps: the zkVM's own unit of execution."""
+    """Zisk's own cost for a run: the VARIABLE line of `ziskemu -X`,
+    its TOTAL less the constant base that every run pays."""
     import re
-    r = sh([ZISKEMU, "-e", path, "-m"])
-    m = re.search(r"steps=(\d+)", r.stdout + r.stderr)
-    assert m, f"no step count in ziskemu output: {r.stdout!r} {r.stderr!r}"
-    return int(m.group(1))
+    r = sh([ZISKEMU, "-e", path, "-X"])
+    m = re.search(r"^VARIABLE\s+([\d,]+)", r.stdout, re.M)
+    assert m, f"no cost in ziskemu output: {r.stdout!r} {r.stderr!r}"
+    return int(m.group(1).replace(",", ""))
 
 
 def measure_zisk(which=None):
-    """The same six cells, measured in the Zisk zkVM emulator:
-    steps are Zisk's own execution unit, the basis of proving cost."""
+    """The same cells, costed by the Zisk zkVM's emulator."""
     compile_objects(zisk=True)
-    head = " ".join(f"{c:>11s}" for c in CELL_ORDER)
-    print(f"\nZisk zkVM steps")
-    print(f"{'kernel':12s} {head}   ratios vs interp/256")
-    for name, src, calldata, oracle, n in KERNELS:
+    table = {}
+    for k, (name, src, calldata, oracle, n) in enumerate(KERNELS):
         if which is not None and which not in name:
             continue
         bins = cells(name, src, calldata, zisk=True)
@@ -364,21 +770,28 @@ def measure_zisk(which=None):
         exp64 = word(oracle(n, MASK64)).hex()
         want = {c: exp64 if c.endswith("/64") else exp256
                 for c in CELL_ORDER}
-        counts = {}
+        counts = ({"ethrex": measure_ethrex(name, src, n, exp256)}
+                  if ethrex.ETHREX else {})
         for cell in CELL_ORDER:
             got = run_zisk(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got!r}"
             counts[cell] = count_zisk(bins[cell])
-        base = counts["interp/256"]
-        row = " ".join(f"{counts[c]:11d}" for c in CELL_ORDER)
-        ratios = " ".join(f"{base / counts[c]:5.1f}x" for c in CELL_ORDER)
-        print(f"{name:12s} {row}   {ratios}")
+        for bits, exp in ((256, exp256), (64, exp64)):
+            c = build_c(k, calldata, zisk=True, bits=bits)
+            assert run_zisk(c) == exp, f"{name} [c/{bits}]"
+            counts[f"c/{bits}"] = count_zisk(c)
+        table[name] = counts
+        print(f"measured {name} in zisk: " +
+              " ".join(f"{c}={counts[c]}" for c in counts))
+    print_table("Zisk zkVM cost", table)
+    return table
 
 
 def main(argv):
     """Phases so a run fits in one sitting: `examples`, `counter`,
     `measure [substring]`, `zisk [substring]`, or everything with no
-    arguments (zisk runs only if ziskemu is present)."""
+    arguments (zisk runs only if ziskemu is present).  gas_exact.py
+    and limits_test.py check gas and the two limits in every cell."""
     compile_objects()
     phase = argv[1] if len(argv) > 1 else "all"
     if phase in ("examples", "all"):
