@@ -23,3 +23,25 @@ Actors: `A` an undelegated EOA (the stealth output) holding value; `D` the initi
 `cases.json` holds 15 sub-cases for cases 1 to 5 (case 6 is a wallet rule and stays in the table only), and `schema.json` describes the format. Each sub-case lists the starting code of `A`, the call tree (which frames revert), every `SETSELFDELEGATE` attempt with its expected result and opcode gas (100, or 100 + 9000 for a write), the final code of `A` and whether ECDSA ends up disabled. Gas covers the opcode charge only; a halting attempt also consumes the rest of its frame's gas.
 
 The file is canonical JSON (sorted keys, no timestamps), so regenerating it gives the same bytes. A client or execution-spec-tests filler can read it without any of our code.
+
+## Detector vectors: 0xef0100 and 0xef0101
+
+`detector-cases.json` (format in `detector-schema.json`) has 9 cases for code that inspects another account's code, for example a wallet, a facts lens or a relayer that wants to know whether an address is delegated and whether its ECDSA key still works. EIP-7851 requires `0xef0101 || delegate_address` to execute like `0xef0100 || delegate_address`, and `EXTCODESIZE`, `EXTCODEHASH` and `EXTCODECOPY` see the indicator without following it. A detector written for EIP-7702 that matches only `0xef0100`, or only `keccak256(0xef0100 || D)`, reports an `0xef0101` account as a regular contract.
+
+- d01: `0xef0100 || D`, delegated, ECDSA enabled.
+- d02: `0xef0101 || D`, same delegate, delegated, ECDSA disabled. Different code hash from d01.
+- d03: `0xef0101 || D2`, the delegate is read from bytes 3 to 22 for both prefixes.
+- d04, d05: empty code and a regular contract, not delegated.
+- d06 to d09: `0xef0102 || D`, 22 and 24 byte `0xef0101` codes and a bare `0xef01`. These cannot exist in state, and a detector must still reject them (exact length 23, third byte 0x00 or 0x01).
+
+Each case lists the expected kind, prefix, delegate, `ecdsaDisabled`, `EXTCODESIZE`, `EXTCODEHASH` and the first 3 bytes of `EXTCODECOPY`. `ef0100OnlyDetectorAgrees` is false exactly for d02 and d03, so a harness can show that a 0xef0100-only detector fails them. Code hashes were checked with `cast keccak`. A matching Solidity check:
+
+```solidity
+function delegation(address a) view returns (bool delegated, bool ecdsaDisabled, address d) {
+    bytes memory c = a.code;
+    if (c.length != 23 || c[0] != 0xef || c[1] != 0x01 || uint8(c[2]) > 1) return (false, false, address(0));
+    assembly { d := shr(96, mload(add(c, 35))) }
+    return (true, c[2] == 0x01, d);
+}
+```
+

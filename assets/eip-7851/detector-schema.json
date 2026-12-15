@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EIP-7851 delegation indicator detector vectors",
+  "type": "object",
+  "required": [
+    "eip",
+    "version",
+    "specSource",
+    "note",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eip": {
+      "const": 7851
+    },
+    "version": {
+      "type": "integer"
+    },
+    "specSource": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "cases": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/case"
+      }
+    }
+  },
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "pattern": "^0x([0-9a-f]{2})*$"
+    },
+    "case": {
+      "type": "object",
+      "required": [
+        "group",
+        "description",
+        "reachable",
+        "code",
+        "expected"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "enum": [
+            "indicator",
+            "notIndicator"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "reachable": {
+          "type": "boolean",
+          "description": "false if this code cannot exist in state; detectors must still classify it"
+        },
+        "code": {
+          "$ref": "#/$defs/hex"
+        },
+        "expected": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "prefix",
+            "delegate",
+            "ecdsaDisabled",
+            "callsExecuteDelegate",
+            "extcodesize",
+            "extcodehash",
+            "extcodecopyFirst3",
+            "ef0100OnlyDetectorAgrees"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "eoa",
+                "notIndicator",
+                "delegatedEcdsaEnabled",
+                "delegatedEcdsaDisabled"
+              ]
+            },
+            "prefix": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "0xef0100",
+                    "0xef0101"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delegate": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{40}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ecdsaDisabled": {
+              "type": "boolean"
+            },
+            "callsExecuteDelegate": {
+              "type": "boolean"
+            },
+            "extcodesize": {
+              "type": "integer"
+            },
+            "extcodehash": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "keccak256(code); null for empty code (keccak256 of empty bytes if the account exists, 0 if it does not)"
+            },
+            "extcodecopyFirst3": {
+              "$ref": "#/$defs/hex"
+            },
+            "ef0100OnlyDetectorAgrees": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "cases": {
+    "d01_ef0100_ecdsaEnabled": {
+      "code": "0xef0100d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "description": "EIP-7702 delegation, ECDSA still enabled.",
+      "expected": {
+        "callsExecuteDelegate": true,
+        "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "ecdsaDisabled": false,
+        "ef0100OnlyDetectorAgrees": true,
+        "extcodecopyFirst3": "0xef0100",
+        "extcodehash": "0x21a1a75fa25b9e8f98d451b3821a8b8219936eac0cb9cf50857c1fe04e8ef1d2",
+        "extcodesize": 23,
+        "kind": "delegatedEcdsaEnabled",
+        "prefix": "0xef0100"
+      },
+      "group": "indicator",
+      "reachable": true
+    },
+    "d02_ef0101_ecdsaDisabled": {
+      "code": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "description": "EIP-7851 delegation written by SETSELFDELEGATE, ECDSA disabled. Same delegate as d01, different code and code hash. A detector that matches only 0xef0100 (or only keccak256(0xef0100 || D)) misses it.",
+      "expected": {
+        "callsExecuteDelegate": true,
+        "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "ecdsaDisabled": true,
+        "ef0100OnlyDetectorAgrees": false,
+        "extcodecopyFirst3": "0xef0101",
+        "extcodehash": "0x95a64ef9497c32b40632368caac0aecfe6a52207d87d9a7ab16440e74eb7b9e7",
+        "extcodesize": 23,
+        "kind": "delegatedEcdsaDisabled",
+        "prefix": "0xef0101"
+      },
+      "group": "indicator",
+      "reachable": true
+    },
+    "d03_ef0101_otherDelegate": {
+      "code": "0xef0101d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+      "description": "EIP-7851 delegation to a second delegate: the delegate is read from bytes 3..22 for both prefixes.",
+      "expected": {
+        "callsExecuteDelegate": true,
+        "delegate": "0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "ecdsaDisabled": true,
+        "ef0100OnlyDetectorAgrees": false,
+        "extcodecopyFirst3": "0xef0101",
+        "extcodehash": "0xeaa6965b850d5b677e8daf204f4ad23882e700e325eecf0cb5e6f91d978f1afd",
+        "extcodesize": 23,
+        "kind": "delegatedEcdsaDisabled",
+        "prefix": "0xef0101"
+      },
+      "group": "indicator",
+      "reachable": true
+    },
+    "d04_emptyCode": {
+      "code": "0x",
+      "description": "Plain EOA, no code.",
+      "expected": {
+        "callsExecuteDelegate": false,
+        "delegate": null,
+        "ecdsaDisabled": false,
+        "ef0100OnlyDetectorAgrees": true,
+        "extcodecopyFirst3": "0x",
+        "extcodehash": null,
+        "extcodesize": 0,
+        "kind": "eoa",
+        "prefix": null
+      },
+      "group": "notIndicator",
+      "reachable": true
+    },
+    "d05_regularContract": {
+      "code": "0x73d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1a7",
+      "description": "Regular 22-byte contract (PUSH20 D, 0xA7).",
+      "expected": {
+        "callsExecuteDelegate": false,
+        "delegate": null,
+        "ecdsaDisabled": false,
+        "ef0100OnlyDetectorAgrees": true,
+        "extcodecopyFirst3": "0x73d1d1",
+        "extcodehash": "0x7d1ed48c257912fc8ba86ec8066105015f1e4a93ef5a6fec65f0341a3ee4bef4",
+        "extcodesize": 22,
+        "kind": "notIndicator",
+        "prefix": null
+      },
+      "group": "notIndicator",
+      "reachable": true
+    },
+    "d06_ef0102_unknownVersion": {
+      "code": "0xef0102d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "description": "Unknown indicator version. Not reachable in state (EIP-3541 forbids deploying 0xef code), a detector must still reject it.",
+      "expected": {
+        "callsExecuteDelegate": false,
+        "delegate": null,
+        "ecdsaDisabled": false,
+        "ef0100OnlyDetectorAgrees": true,
+        "extcodecopyFirst3": "0xef0102",
+        "extcodehash": "0x49e77595abd38f34c2c6145fff08e4ff39f1c01925d0d2c0d7780f19263fcc73",
+        "extcodesize": 23,
+        "kind": "notIndicator",
+        "prefix": null
+      },
+      "group": "notIndicator",
+      "reachable": false
+    },
+    "d07_ef0101_short22": {
+      "code": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+      "description": "0xef0101 prefix but 22 bytes. Not reachable, a detector must check the length.",
+      "expected": {
+        "callsExecuteDelegate": false,
+        "delegate": null,
+        "ecdsaDisabled": false,
+        "ef0100OnlyDetectorAgrees": true,
+        "extcodecopyFirst3": "0xef0101",
+        "extcodehash": "0xe5143780eaf4913f774a7ed0f3662e234d0dc3b89812bb834e58639cb9dadf53",
+        "extcodesize": 22,
+        "kind": "notIndicator",
+        "prefix": null
+      },
+      "group": "notIndicator",
+      "reachable": false
+    },
+    "d08_ef0101_long24": {
+      "code": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d100",
+      "description": "0xef0101 prefix but 24 bytes. Not reachable, a detector must check the length.",
+      "expected": {
+        "callsExecuteDelegate": false,
+        "delegate": null,
+        "ecdsaDisabled": false,
+        "ef0100OnlyDetectorAgrees": true,
+        "extcodecopyFirst3": "0xef0101",
+        "extcodehash": "0x51ee39cb349c5ddf6e504a03df5fb5d1716cc8c5aaed233244d6e4bff2fa1abb",
+        "extcodesize": 24,
+        "kind": "notIndicator",
+        "prefix": null
+      },
+      "group": "notIndicator",
+      "reachable": false
+    },
+    "d09_ef01_only": {
+      "code": "0xef01",
+      "description": "Two-byte 0xef01 prefix only. Not reachable.",
+      "expected": {
+        "callsExecuteDelegate": false,
+        "delegate": null,
+        "ecdsaDisabled": false,
+        "ef0100OnlyDetectorAgrees": true,
+        "extcodecopyFirst3": "0xef01",
+        "extcodehash": "0xeadcdba66a79ab5dce91622d1d75c8cff5cff0b96944c3bf1072cd08ce018329",
+        "extcodesize": 2,
+        "kind": "notIndicator",
+        "prefix": null
+      },
+      "group": "notIndicator",
+      "reachable": false
+    }
+  },
+  "eip": 7851,
+  "note": "Account code as stored in state, and what a detector, EXTCODESIZE, EXTCODEHASH and EXTCODECOPY should report for it. EXTCODE* observe the indicator itself and do not follow it. A delegation indicator is exactly 23 bytes: 0xef0100 or 0xef0101 followed by the 20-byte delegate. ef0100OnlyDetectorAgrees marks the cases where a detector that only knows 0xef0100 gives the right answer; it is false only for the 0xef0101 cases.",
+  "specSource": "https://github.com/ethereum/EIPs/blob/master/EIPS/eip-7851.md",
+  "version": 1
+}
