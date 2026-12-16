@@ -10,7 +10,7 @@ created: 2026-12-11
 
 ## Abstract
 
-A node treats a beacon block as invalid if it contains an attester slashing in which either attestation lists more than one attesting index, and ignores such a slashing received outside a block. The state transition function and all data structures are unchanged, so the limit is a soft fork that node software enforces by default. With the limit, forging an attester slashing takes the private key of the validator that is slashed, as it already does for a proposer slashing.
+From the Gloas upgrade, a node treats a beacon block as invalid if it contains an attester slashing in which either attestation lists more than one attesting index, and ignores such a slashing received outside a block. The state transition function and all data structures are unchanged, so the limit is a soft fork that node software enforces by default. With the limit, forging an attester slashing requires the private key of the validator that is slashed, as it already does for a proposer slashing.
 
 ## Motivation
 
@@ -20,7 +20,7 @@ The effort needed to forge such a proof does not grow with the number of validat
 
 A weakening of BLS signatures, whether through cryptanalytic progress or a quantum computer, would therefore endanger a large part of the validator set while recovering a key is still expensive. An adversary able to afford a single key recovery could slash up to 131,072 honest validators with it, and as many again with each further one.
 
-Slashed validators stop counting towards justification and finalization at once while their balance still counts in the total, so slashing more than one third of the stake halts finality. They are forced to exit, lose 1/4096 of their effective balance immediately and cannot withdraw for 8,192 epochs. Half way through that period they lose a further share that grows with the total stake slashed in the 8,192 epochs before that point and reaches their entire balance when that total is one third of all stake. An attester slashing received over gossip additionally removes the validators it slashes from the fork choice before any block includes it.
+Slashed validators stop counting towards justification and finalization at once while their balance still counts in the total, so slashing more than one third of the stake halts finality. They are forced to exit, lose 1/4096 of their effective balance immediately and cannot withdraw for 8,192 epochs. Halfway through that period they lose a further share that grows with the total stake slashed in the 8,192 epochs before that point and reaches their entire balance when that total is one third of all stake. An attester slashing received over gossip additionally removes the validators it slashes from the fork choice before any block includes it.
 
 ## Specification
 
@@ -85,7 +85,7 @@ Enforcement of this specification MUST be enabled by default. An implementation 
 
 ### Limit Value
 
-With a limit of one, each attestation in an attester slashing is verified against the public key of a single validator, the one that is slashed. Forging the proof then takes the private key of that validator, so one recovered key slashes one validator. A proposer slashing already allows this: it is verified against the key of one validator, does not depend on that validator having been the proposer of the slot, and is not limited by this EIP. Under the limit an attester slashing gives an adversary nothing that a proposer slashing does not.
+With a limit of one, each attestation in an attester slashing is verified against the public key of a single validator, the one that is slashed. Forging the proof then requires the private key of that validator, so one recovered key slashes one validator. The same key already allows a proposer slashing, which is verified against the key of one validator, does not depend on that validator having been the proposer of the slot, and is not limited by this EIP. Forging an attester slashing is then no easier than forging a proposer slashing.
 
 Attestations of a single validator are available as evidence, because the attestation subnets carry each vote with the signature of its validator alone before it is aggregated. For the 110 validators slashed by attester slashings in mainnet blocks from slot 12,523,627 to slot 15,038,051, nodes that monitor all attestation subnets recorded both conflicting votes in this form in 98 cases.
 
@@ -93,9 +93,9 @@ One attester slashing per block allows 32 validators to be slashed per epoch. Th
 
 ### Alternative Limits
 
-A limit of zero, which rejects every attester slashing, protects no better than a limit of one. A forged proof within a limit of one takes the key of the slashed validator, and that key is enough for a proposer slashing in any case. A limit of zero would however suspend the penalty for every equivocation and stop equivocating validators from being removed from the fork choice.
+A limit of zero, which rejects every attester slashing, protects no better than a limit of one. With a limit of one, a forged proof requires the key of the slashed validator, and that key is enough for a proposer slashing in any case. A limit of zero would however suspend the penalty for every equivocation and stop equivocating validators from being removed from the fork choice.
 
-A limit of 512 was considered because an aggregate of one committee fits it as long as a committee has at most 512 members, so that every attestation sent over gossip would remain usable as evidence. It keeps a multiplier of 512 on each recovered key, which at the maximum effective balance of [EIP-7251](./eip-7251.md) is 1,048,576 ether. Stake is concentrated enough for this to matter: at mainnet epoch 496,200 the 7,464 largest validators held one third of the stake, so 15 recovered keys would have sufficed to slash a third of it within 15 blocks.
+A limit of 512 was considered because an aggregate of one committee fits it as long as a committee has at most 512 members, so that every attestation sent over gossip would remain usable as evidence. One recovered key would then still slash up to 512 validators, which at the maximum effective balance of [EIP-7251](./eip-7251.md) is 1,048,576 ether. Stake is concentrated enough for this to matter: at mainnet epoch 496,200 the 7,464 largest validators held one third of the stake, so 15 recovered keys would have sufficed to slash a third of it within 15 blocks.
 
 Limits between two and the size of a committee have the drawbacks of both. Attestations are sent over gossip either with one signer or as the aggregate of a committee, which had about 347 members at that epoch, so a limit of 16 for example would accept the same attestations as a limit of one. It would let software merge single-validator attestations with identical data to slash several validators per block, at the price of the same multiple of damage per recovered key.
 
@@ -111,11 +111,7 @@ Declining to gossip or include oversized slashings would not be enough, because 
 
 ### Gossip Validation Results
 
-An oversized attester slashing on the `attester_slashing` topic is ignored without penalty, because it can come from slashing detection software that predates the limit. It is checked first so that a node can drop it from two lengths, before the checks that record its validators as seen or verify its signatures. A block that exceeds the limit is rejected like any other invalid block, because relaying it spreads a block that enforcing nodes cannot import.
-
-### Proposer Slashings
-
-Proposer slashings are not limited. Each one is verified against the public key of a single validator and slashes only that validator, so the cost of forging them already grows with the number of validators slashed. The limit puts attester slashings on the same footing.
+An oversized attester slashing on the `attester_slashing` topic is ignored without penalty, because it can come from slashing detection software that predates the limit. The check comes first because it only needs the lengths of the two lists, and because it has to run before the checks that record the validators as seen or verify the signatures. A block that exceeds the limit is rejected like any other invalid block, because relaying it spreads a block that enforcing nodes cannot import.
 
 ### Activation Epoch
 
@@ -127,7 +123,7 @@ This EIP narrows the set of valid blocks and changes neither the state transitio
 
 Blocks from before the activation epoch are not affected. Of the 573 attester slashings in mainnet blocks up to slot 15,850,015, 476 contain an aggregate, so a node that applied the limit to those blocks could not process the chain from genesis.
 
-Software that assembles attester slashings needs to change, because it typically pairs a single-validator attestation with an aggregate. Retaining single-validator attestations as the specification asks takes more storage than keeping one aggregate per vote. Until such software is updated, most of the offenses it detects cannot be included in a block.
+Software that assembles attester slashings needs to change, because it typically pairs a single-validator attestation with an aggregate. Of the 118 attester slashings in mainnet blocks between the activation of EIP-7549 and slot 15,850,015, 104 contain an aggregate and would be refused. Retaining single-validator attestations as the specification asks takes more storage than keeping one aggregate per vote.
 
 ## Test Cases
 
@@ -142,13 +138,13 @@ The following cases use a block that contains one attester slashing with the giv
 
 ## Security Considerations
 
-The limit does not stop forgeries, it makes their cost proportional to their effect: slashing `n` validators takes the private keys of `n` validators. This helps only while each further key recovery is costly. If a weakness allowed keys to be recovered cheaply after one initial computation, an adversary could slash any validator with a proposer slashing, and no limit on attester slashings would prevent it. The limit also does not cover other places where one aggregate public key stands for many validators, such as sync committee signatures.
+The limit does not stop forgeries, it makes their cost proportional to their effect: slashing `n` validators requires the private keys of `n` validators. This helps only while each further key recovery is costly. If a weakness allowed keys to be recovered cheaply after one initial computation, an adversary could slash any validator with a proposer slashing, and no limit on attester slashings would prevent it. The limit also does not cover other places where one aggregate public key stands for many validators, such as sync committee signatures.
 
 The number of keys needed also depends on how the stake is distributed. With the maximum effective balance of EIP-7251, one third of the stake is held by at least one validator per 2,048 ether, which was about 7,200 validators on mainnet at epoch 496,200. A higher maximum effective balance lowers that number.
 
 The limit restricts which genuine proofs can be used. An aggregate signature cannot be split into the signatures of its signers unless the signatures of all the others are known, so an offense can only be proven if both conflicting attestations are available with the offending validator as their only signer. A validator whose conflicting vote is published only inside an aggregate can neither be slashed for it nor removed from the fork choice. Publishing a vote in this way takes a second signer and either an aggregator duty in the same committee or a block proposed by the adversary, which can contain any aggregate. A group of validators can therefore equivocate without penalty while the limit is enforced, and holding it accountable requires lifting the limit at an agreed epoch.
 
-Slashing detection software that predates this EIP does not reliably keep single-validator attestations and by default listens on a few attestation subnets only. Of the 118 attester slashings in mainnet blocks between the activation of EIP-7549 and slot 15,850,015, 104 contain an aggregate and would be refused. Until such software is updated, most equivocations go unpunished even where both votes were broadcast individually.
+Slashing detection software that predates this EIP does not reliably keep single-validator attestations and by default listens on a few attestation subnets only. Until it is updated, most equivocations go unpunished even where both votes were broadcast individually.
 
 With one attester slashing per block, attester slashings slash at most one validator per block. If several thousand validators commit an offense and exit at once, those with a small balance can pass through the exit queue and become withdrawable before a proof against them is included. Including proofs in the order in which validators become withdrawable reduces the number that escape.
 
