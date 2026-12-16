@@ -89,7 +89,7 @@ With a limit of one, each attestation in an attester slashing is verified agains
 
 Attestations of a single validator are available as evidence, because the attestation subnets carry each vote with the signature of its validator alone before it is aggregated. For the 110 validators slashed by attester slashings in mainnet blocks from slot 12,523,627 to slot 15,038,051, nodes that monitor all attestation subnets recorded both conflicting votes in this form in 98 cases.
 
-One attester slashing per block allows 32 validators to be slashed per epoch. The 573 attester slashings in mainnet blocks up to slot 15,850,015 slashed 576 validators, at most 36 of them within one epoch.
+One attester slashing per block allows 32 validators to be slashed per epoch. The 573 attester slashings in mainnet blocks up to slot 15,850,015 slashed 576 validators, at most 36 of them within one epoch, which under the limit would have taken two epochs to include.
 
 ### Alternative Limits
 
