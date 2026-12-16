@@ -1,4 +1,4 @@
-// Generates the SLH-DSA verifier test vectors: one valid proof per FIPS 205
+// Generates the SLH-DSA verifier test vectors: one valid proof per supported FIPS 205
 // parameter set, with keys derived from the parameter set name and the
 // deterministic signature of the message with the empty context string.
 package main
@@ -20,18 +20,8 @@ type set struct {
 }
 
 var sets = []set{
-	{"SLH-DSA-SHA2-128s", "0x81a4", 93500},
-	{"SLH-DSA-SHAKE-128s", "0x81a5", 98400},
-	{"SLH-DSA-SHA2-128f", "0x81a6", 282100},
-	{"SLH-DSA-SHAKE-128f", "0x81a7", 296700},
-	{"SLH-DSA-SHA2-192s", "0x81a8", 144700},
-	{"SLH-DSA-SHAKE-192s", "0x81a9", 144000},
-	{"SLH-DSA-SHA2-192f", "0x81aa", 423800},
-	{"SLH-DSA-SHAKE-192f", "0x81ab", 435900},
-	{"SLH-DSA-SHA2-256s", "0x81ac", 216000},
-	{"SLH-DSA-SHAKE-256s", "0x81ad", 215700},
-	{"SLH-DSA-SHA2-256f", "0x81ae", 438700},
-	{"SLH-DSA-SHAKE-256f", "0x81af", 447500},
+	{"SLH-DSA-SHAKE-256s", "0x81a4", 215700},
+	{"SLH-DSA-SHAKE-256f", "0x81a5", 447500},
 }
 
 type vector struct {
