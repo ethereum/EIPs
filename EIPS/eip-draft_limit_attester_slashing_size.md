@@ -2,7 +2,7 @@
 title: Limit Attester Slashing Size
 description: Rejects blocks with an attester slashing in which either attestation lists more than one attesting index
 author: Nico Flaig (@nflaig), Enrico Del Fante (@tbenr), Potuz (@potuz)
-discussions-to: <URL>
+discussions-to: https://ethereum-magicians.org/t/limit-attester-slashing-size/30800
 status: Draft
 type: Informational
 created: 2026-12-16
