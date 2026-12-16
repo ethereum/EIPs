@@ -57,9 +57,7 @@ def is_block_within_attester_slashing_limit(block: BeaconBlock) -> bool:
 
 ### Activation
 
-The limit takes effect at the activation epoch, which is [`GLOAS_FORK_EPOCH`](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/specs/gloas/fork.md#configs), the epoch at which the Gloas upgrade activates. On a network where the Gloas upgrade was active before nodes enforced the limit, the activation epoch is a later epoch agreed for that network.
-
-A block is subject to the limit if `compute_epoch_at_slot(block.slot)` is greater than or equal to the activation epoch. An attester slashing received outside a block is subject to the limit if `get_current_store_epoch(store)` is greater than or equal to the activation epoch. A block from an earlier epoch is never subject to the limit, regardless of when a node processes it, and neither are the attester slashings it contains.
+The limit takes effect at the activation epoch, which is [`GLOAS_FORK_EPOCH`](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/specs/gloas/fork.md#configs), the epoch at which the Gloas upgrade activates. A block is subject to the limit if `compute_epoch_at_slot(block.slot)` is greater than or equal to the activation epoch. An attester slashing received outside a block is subject to the limit if `get_current_store_epoch(store)` is greater than or equal to the activation epoch. A block from an earlier epoch is never subject to the limit, regardless of when a node processes it, and neither are the attester slashings it contains.
 
 ### Blocks
 
@@ -99,7 +97,7 @@ A limit of zero, which rejects every attester slashing, protects no better than 
 
 A limit of 512 was considered because an aggregate of one committee fits it as long as a committee has at most 512 members, so that every attestation sent over gossip would remain usable as evidence. It keeps a multiplier of 512 on each recovered key, which at the maximum effective balance of [EIP-7251](./eip-7251.md) is 1,048,576 ether. Stake is concentrated enough for this to matter: at mainnet epoch 496,200 the 7,464 largest validators held one third of the stake, so 15 recovered keys would have sufficed to slash a third of it within 15 blocks.
 
-Limits between two and the size of a committee have the drawbacks of both. Attestations are sent over gossip either with one signer or as the aggregate of a committee, which had about 347 members at that epoch, so such a limit admits no more of the evidence that nodes hold than a limit of one. It would let software merge single-validator attestations with identical data to slash several validators per block, at the price of the same multiple of damage per recovered key.
+Limits between two and the size of a committee have the drawbacks of both. Attestations are sent over gossip either with one signer or as the aggregate of a committee, which had about 347 members at that epoch, so a limit of 16 for example would accept the same attestations as a limit of one. It would let software merge single-validator attestations with identical data to slash several validators per block, at the price of the same multiple of damage per recovered key.
 
 ### Limit on List Length
 
