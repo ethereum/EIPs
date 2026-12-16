@@ -14,7 +14,7 @@ From the Gloas upgrade, a node treats a beacon block as invalid if it contains a
 
 ## Motivation
 
-An attester slashing proves that validators signed two conflicting attestations. The proof consists of two indexed attestations, each with a list of validator indices and one Boneh-Lynn-Shacham (BLS) aggregate signature that is verified against the aggregate of the public keys of the listed validators. Every validator that appears in both lists is slashed. Since [EIP-7549](./eip-7549.md), an indexed attestation can list up to `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` (131,072) validators, and a block can contain one attester slashing.
+An attester slashing proves that validators signed two conflicting attestations. The proof consists of two indexed attestations, each with a list of validator indices and one Boneh-Lynn-Shacham (BLS) aggregate signature that is verified against the aggregate of the public keys of the listed validators. Every validator that appears in both lists is slashed. Since [EIP-7549](./eip-7549.md), an attestation can aggregate the votes of all 64 committees of a slot, so an indexed attestation can list up to 131,072 validators, and a block can contain one attester slashing.
 
 The effort needed to forge such a proof does not grow with the number of validators it slashes. An attacker can use the same list in both attestations, so that both signatures are verified against one public key, the aggregate of the keys of the listed validators. Whoever recovers the private key behind that aggregate can sign two conflicting attestations for the whole set.
 
