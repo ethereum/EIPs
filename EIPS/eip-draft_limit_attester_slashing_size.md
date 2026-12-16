@@ -57,7 +57,7 @@ def is_block_within_attester_slashing_limit(block: BeaconBlock) -> bool:
 
 ### Activation
 
-The limit takes effect at the activation epoch, which is the epoch at which the network upgrade that includes this EIP activates. On a network where that upgrade was active before nodes enforced the limit, the activation epoch is a later epoch agreed for that network.
+The limit takes effect at the activation epoch, which is [`GLOAS_FORK_EPOCH`](https://github.com/ethereum/consensus-specs/blob/dbc6c68e3607c217009fcec8ef56db3461978ff7/specs/gloas/fork.md#configs), the epoch at which the Gloas upgrade activates. On a network where the Gloas upgrade was active before nodes enforced the limit, the activation epoch is a later epoch agreed for that network.
 
 A block is subject to the limit if `compute_epoch_at_slot(block.slot)` is greater than or equal to the activation epoch. An attester slashing received outside a block is subject to the limit if `get_current_store_epoch(store)` is greater than or equal to the activation epoch. A block from an earlier epoch is never subject to the limit, regardless of when a node processes it, and neither are the attester slashings it contains.
 
@@ -81,7 +81,7 @@ An attester slashing within the limit consists of two attestations that each car
 
 ### Configuration
 
-Enforcement of this specification MUST be enabled by default. An implementation SHOULD offer a configuration option that disables enforcement. A node with enforcement disabled behaves as if it did not implement this EIP, including for blocks it rejected earlier.
+Enforcement of this specification MUST be enabled by default. An implementation MUST offer a configuration option that disables enforcement. A node with enforcement disabled behaves as if it did not implement this EIP, including for blocks it rejected earlier.
 
 ## Rationale
 
@@ -145,6 +145,8 @@ The following cases use a block that contains one attester slashing with the giv
 ## Security Considerations
 
 The limit does not stop forgeries, it makes their cost proportional to their effect: slashing `n` validators takes the private keys of `n` validators. This helps only while each further key recovery is costly. If a weakness allowed keys to be recovered cheaply after one initial computation, an adversary could slash any validator with a proposer slashing, and no limit on attester slashings would prevent it. The limit also does not cover other places where one aggregate public key stands for many validators, such as sync committee signatures.
+
+The number of keys needed also depends on how the stake is distributed. With the maximum effective balance of EIP-7251, one third of the stake is held by at least one validator per 2,048 ether, which was about 7,200 validators on mainnet at epoch 496,200. A higher maximum effective balance lowers that number.
 
 The limit restricts which genuine proofs can be used. An aggregate signature cannot be split into the signatures of its signers unless the signatures of all the others are known, so an offense can only be proven if both conflicting attestations are available with the offending validator as their only signer. A validator whose conflicting vote is published only inside an aggregate can neither be slashed for it nor removed from the fork choice. Publishing a vote in this way takes a second signer and either an aggregator duty in the same committee or a block proposed by the adversary, which can contain any aggregate. A group of validators can therefore equivocate without penalty while the limit is enforced, and holding it accountable requires lifting the limit at an agreed epoch.
 
