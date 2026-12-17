@@ -203,7 +203,7 @@ Options 2 to 4 also pay for the data that states the bounds or values: 16 gas pe
 
 ### Relation to the per-hop condition
 
-A companion Networking EIP, "eth/XX - relay frame validity conditions", sends a condition with each frame transaction from peer to peer, with no consensus change. It serves where this EIP does not: before this EIP activates, and for transactions this EIP leaves without declared inputs, such as those whose prefix consists only of protocol-defined frames. Neither blames the failure of a validation with a `deploy` frame. The two do not conflict: the per-hop condition counts the condition frame's reads among the reads it reports. It commits exact values, so a value that moves within a declared range changes the per-hop condition while the transaction's conditions still hold.
+A companion Networking EIP, "eth/XX - Relay Frame Validity Conditions", sends a condition with each frame transaction from peer to peer, with no consensus change. It serves where this EIP does not: before this EIP activates, and for transactions this EIP leaves without declared inputs, such as those whose prefix consists only of protocol-defined frames. Neither blames the failure of a validation with a `deploy` frame. The two do not conflict: the per-hop condition counts the condition frame's reads among the reads it reports. It commits exact values, so a value that moves within a declared range changes the per-hop condition while the transaction's conditions still hold.
 
 ### Relation to bounded storage credit and debit
 
