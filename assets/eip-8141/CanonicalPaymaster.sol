@@ -6,7 +6,7 @@ pragma solidity 0.8.30;
 ///      transaction proves the claim `0x2020 || leftpad32(owner) || compute_sig_hash(tx)` under SECP256K1_VERIFIER, i.e. the owner's
 ///      secp256k1 signature over the canonical signature hash. The protocol verifies every claim before any
 ///      other frame executes, so the paymaster only tests for the claim and approves payment.
-///      Solidity cannot emit `TXPARAM`, `HASCLAIM`, or `APPROVE`, so that pay path runs in `CanonicalPaymasterPay.yul`,
+///      Solidity cannot emit `HASCLAIM` or `APPROVE`, so that pay path runs in `CanonicalPaymasterPay.yul`,
 ///      which this contract delegatecalls; `APPROVE` under `DELEGATECALL` approves this contract as payer.
 ///      Ether leaves an instance only as payment for a transaction, or through a withdrawal that the owner
 ///      requests and, after `WITHDRAWAL_DELAY`, executes.
