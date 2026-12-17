@@ -1,0 +1,21 @@
+@startuml
+skinparam monochrome true
+hide footbox
+participant Funder
+participant "Deposit contract" as Dep
+participant "Execution layer" as EL
+participant "Consensus layer" as CL
+alt Deposit
+ Funder -> Dep: Signed settings and principal
+ Dep -> Dep: Check unused key, proof, payment and deposit cap
+ Dep -> Dep: Record key and increment deposit count
+ Dep --> EL: Deposit log
+else Top-up
+ Funder -> Dep: Public key and principal
+ Dep -> Dep: Check occupied key, payment and top-up cap
+ Dep -> Dep: Increment top-up count
+ Dep --> EL: Top-up log
+end
+EL -> CL: Two request lists derived from transaction logs
+CL -> CL: Process deposits before top-ups
+@enduml

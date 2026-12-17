@@ -1,0 +1,29 @@
+@startuml
+skinparam monochrome true
+start
+:Check calldata, inhibitor, payment, and path cap;
+if (Admission checks pass?) then (yes)
+else (no)
+  :Revert;
+  stop
+endif
+if (Deposit or top-up?) then (deposit)
+  if (Key unused and signature valid?) then (yes)
+    :Mark public key occupied;
+    :Increment deposit counter;
+    :Emit deposit log;
+  else (no)
+    :Revert;
+    stop
+  endif
+else (top-up)
+  if (Key occupied?) then (yes)
+    :Increment top-up counter;
+    :Emit top-up log;
+  else (no)
+    :Revert;
+    stop
+  endif
+endif
+stop
+@enduml
