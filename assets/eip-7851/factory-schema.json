@@ -1,0 +1,262 @@
+{
+  "$defs": {
+    "address": {
+      "pattern": "^0x[0-9a-f]{40}$",
+      "type": "string"
+    },
+    "attempt": {
+      "additionalProperties": false,
+      "properties": {
+        "delegate": {
+          "$ref": "#/$defs/address"
+        },
+        "gas": {
+          "enum": [
+            100,
+            9100
+          ]
+        },
+        "haltReason": {
+          "enum": [
+            "staticContext",
+            "notDelegationIndicator",
+            "zeroDelegate"
+          ]
+        },
+        "result": {
+          "enum": [
+            "recorded",
+            "halt"
+          ]
+        }
+      },
+      "required": [
+        "delegate",
+        "result",
+        "gas"
+      ],
+      "type": "object"
+    },
+    "case": {
+      "additionalProperties": false,
+      "properties": {
+        "creation": {
+          "additionalProperties": false,
+          "properties": {
+            "create2Address": {
+              "$ref": "#/$defs/address"
+            },
+            "factory": {
+              "$ref": "#/$defs/address"
+            },
+            "initcode": {
+              "$ref": "#/$defs/hex"
+            },
+            "op": {
+              "enum": [
+                "CREATE",
+                "CREATE2"
+              ]
+            },
+            "salt": {
+              "pattern": "^0x[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "factory",
+            "initcode"
+          ],
+          "type": "object"
+        },
+        "description": {
+          "type": "string"
+        },
+        "expected": {
+          "additionalProperties": false,
+          "properties": {
+            "attempts": {
+              "items": {
+                "$ref": "#/$defs/attempt"
+              },
+              "type": "array"
+            },
+            "creation": {
+              "enum": [
+                "created",
+                "creationFailed"
+              ]
+            },
+            "ecdsaDisabled": {
+              "type": "boolean"
+            },
+            "finalCode": {
+              "$ref": "#/$defs/hex"
+            },
+            "returnedData": {
+              "$ref": "#/$defs/hex"
+            },
+            "totalGas": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "creation",
+            "finalCode",
+            "returnedData",
+            "attempts",
+            "totalGas",
+            "ecdsaDisabled"
+          ],
+          "type": "object"
+        },
+        "group": {
+          "const": "case7"
+        },
+        "initcodeBody": {
+          "items": {
+            "$ref": "#/$defs/op"
+          },
+          "type": "array"
+        },
+        "publicKeyCommitment": {
+          "$ref": "#/$defs/hex"
+        },
+        "spec": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "description",
+        "spec",
+        "creation",
+        "initcodeBody",
+        "expected"
+      ],
+      "type": "object"
+    },
+    "hex": {
+      "pattern": "^0x([0-9a-f]{2})*$",
+      "type": "string"
+    },
+    "op": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "context": {
+              "enum": [
+                "initcode",
+                "delegatecall",
+                "callcode",
+                "staticcall"
+              ]
+            },
+            "delegate": {
+              "$ref": "#/$defs/address"
+            },
+            "op": {
+              "const": "setSelfDelegate"
+            },
+            "static": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "delegate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "items": {
+                "$ref": "#/$defs/op"
+              },
+              "type": "array"
+            },
+            "op": {
+              "const": "frame"
+            },
+            "reverts": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "reverts",
+            "body"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/hex"
+            },
+            "op": {
+              "const": "return"
+            }
+          },
+          "required": [
+            "op",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "revert"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cases": {
+      "additionalProperties": {
+        "$ref": "#/$defs/case"
+      },
+      "type": "object"
+    },
+    "eip": {
+      "const": 7851
+    },
+    "model": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "specSource": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eip",
+    "specSource",
+    "version",
+    "model",
+    "note",
+    "cases"
+  ],
+  "title": "EIP-7851 test vectors, case 7: SETSELFDELEGATE in initcode (EIPs PR 12947)",
+  "type": "object"
+}
