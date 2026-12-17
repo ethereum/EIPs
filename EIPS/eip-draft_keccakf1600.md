@@ -2,7 +2,7 @@
 title: Keccak-f[1600] Permutation Opcode
 description: Add an EVM opcode computing the Keccak-f[1600] permutation in memory
 author: Vitalik Buterin (@vbuterin)
-discussions-to: https://ethereum-magicians.org/t/eip-keccak-f-1600-permutation-opcode/0
+discussions-to: TBD
 status: Draft
 type: Standards Track
 category: Core
