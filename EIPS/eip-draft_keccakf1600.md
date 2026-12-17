@@ -11,13 +11,13 @@ created: 2026-12-17
 
 ## Abstract
 
-This EIP introduces a new EVM opcode, `KECCAKF1600` (`0x21`), that computes the 24-round `Keccak-f[1600]` permutation in place on a 200-byte state in memory. It pops a single `offset` from the stack, applies `KECCAK-p[1600, 24]` as specified in FIPS 202 to `memory[offset : offset + 200]`, and writes the 200-byte result back to the same memory range.
+This EIP introduces a new EVM opcode, `KECCAKF1600` (`0x21`), that computes the 24-round Keccak-f[1600] permutation in place on a 200-byte state in memory. It pops a single `offset` from the stack, applies `KECCAK-p[1600, 24]` as specified in National Institute of Standards and Technology (NIST) Federal Information Processing Standards (FIPS) 202 to `memory[offset : offset + 200]`, and writes the 200-byte result back to the same memory range.
 
 ## Motivation
 
-The EVM currently exposes only `KECCAK256` (`0x20`), which fixes the sponge rate (136 bytes), padding and domain separation (`0x01 ... 0x80`), and output length (32 bytes). Many cryptographic constructions built on the same underlying `Keccak-f[1600]` permutation cannot use `KECCAK256` directly, including NIST FIPS 202 hash functions (SHA3-256, SHA3-512), extendable-output functions (SHAKE128, SHAKE256) used by post-quantum schemes such as ML-DSA and ML-KEM, incremental or streaming hashing, and sponge-based MACs or PRFs.
+The EVM currently exposes only `KECCAK256` (`0x20`), which fixes the sponge rate (136 bytes), padding and domain separation (`pad10*1`, i.e., `0x01 ... 0x80`, or `0x81` for a 1-byte pad), and output length (32 bytes). Many cryptographic constructions built on the same underlying Keccak-f[1600] permutation cannot use `KECCAK256` directly, including NIST FIPS 202 hash functions (SHA3-256, SHA3-512), extendable-output functions (SHAKE128, SHAKE256) used by post-quantum schemes such as Module-Lattice-Based Digital Signature Algorithm (ML-DSA) and Module-Lattice-Based Key-Encapsulation Mechanism (ML-KEM), incremental or streaming hashing, and sponge-based message authentication codes (MACs) or pseudorandom functions (PRFs).
 
-Emulating `Keccak-f[1600]` in EVM bytecode requires 24 rounds of 64-bit operations across 25 lanes and is orders of magnitude more expensive than native execution. Because execution clients already implement `Keccak-f[1600]` natively for `KECCAK256`, exposing the raw permutation as an opcode adds minimal complexity while enabling the full family of Keccak and SHA-3 constructions on chain.
+Emulating Keccak-f[1600] in EVM bytecode requires 24 rounds of 64-bit operations across 25 lanes and is orders of magnitude more expensive than native execution. Because execution clients already implement Keccak-f[1600] natively for `KECCAK256`, exposing the raw permutation as an opcode adds minimal complexity while enabling the full family of Keccak and SHA-3 constructions on chain.
 
 ## Specification
 
@@ -33,44 +33,51 @@ A new opcode `KECCAKF1600` is introduced with the following parameters:
 | Mnemonic | `KECCAKF1600` |
 | Stack inputs | 1 (`offset`) |
 | Stack outputs | 0 |
-| Static gas cost | `30` |
+| Static gas cost | 60 |
 
 ### Semantics
 
-When `KECCAKF1600` is executed:
+All integer calculations in steps 2 through 4 are performed in exact unbounded integer arithmetic. When `KECCAKF1600` is executed:
 
 1. Pop one 256-bit unsigned integer `offset` from the stack. If the stack has fewer than 1 item, execution MUST halt with a stack underflow error.
-2. Compute the memory expansion gas cost required to access the 200-byte range `[offset, offset + 200)`, expanding memory to `ceil((offset + 200) / 32) * 32` bytes if `offset + 200` exceeds the current memory size.
-3. Charge `30 + memory_expansion_cost` gas. If `offset + 200` overflows or remaining gas is insufficient, execution MUST halt with an out-of-gas error without modifying memory.
-4. Read the 200-byte array `B[0..199]` from `memory[offset : offset + 200]`.
-5. Interpret `B` as a 5x5 array of 64-bit unsigned integer lanes `A[x][y]` (for `0 <= x < 5`, `0 <= y < 5`) in little-endian byte order per FIPS 202 Section 3.1.2:
+2. Compute the memory expansion parameters for the 200-byte range `[offset, offset + 200)`:
+   - `end = offset + 200`
+   - `new_words = floor((end + 31) / 32)` (equivalently `ceil(end / 32)`)
+   - `old_words = len(memory) / 32`
+   - `memory_expansion_cost = C_mem(new_words) - C_mem(old_words)` if `new_words > old_words` else `0`, where `C_mem(a) = 3 * a + floor(a^2 / 512)`.
+3. Charge `60 + memory_expansion_cost` gas. If remaining gas is less than `60 + memory_expansion_cost` (which also covers any `offset` large enough to overflow fixed-width client arithmetic during `offset + 200`, word-rounding, or `C_mem`), execution MUST halt with an out-of-gas error without expanding or modifying memory.
+4. If `new_words > old_words`, extend `memory` with zero bytes to `new_words * 32` bytes (updating `MSIZE` accordingly). Unlike `KECCAK256`, there is no zero-length memory-expansion bypass because the accessed slice is always 200 bytes. Arbitrary byte-aligned `offset` values MUST be supported.
+5. Read the 200-byte array `B[0..199]` from `memory[offset : offset + 200]`.
+6. Interpret `B` as a 5x5 array of 64-bit unsigned integer lanes `A[x][y]` (`0 <= x < 5`, `0 <= y < 5`) in little-endian byte order per NIST FIPS PUB 202 (August 2015), Section 3.1.2 and Appendix B.1:
 
    ```text
    A[x][y] = sum_{k=0}^{7} B[8 * (x + 5 * y) + k] * 2^(8 * k)
    ```
 
-6. Apply the 24-round `KECCAK-p[1600, 24]` permutation (`Keccak-f[1600]`) as defined in FIPS 202 Section 3.3, consisting of rounds `i_r = 0, 1, ..., 23` of the step mappings `theta`, `rho`, `pi`, `chi`, and `iota`.
-7. Encode the resulting 5x5 lane array back into 200 bytes `B'[0..199]` using the inverse of the little-endian mapping in step 5, and write `B'` to `memory[offset : offset + 200]`.
+7. Apply the 24-round `KECCAK-p[1600, 24]` permutation (Keccak-f[1600]) as defined in NIST FIPS 202 Sections 3.2, 3.3, and 3.4, consisting of rounds `i_r = 0, 1, ..., 23` of the step mappings theta, rho, pi, chi, and iota.
+8. Encode the resulting 5x5 lane array back into 200 bytes `B'[0..199]` using the inverse of step 6, and write `B'` to `memory[offset : offset + 200]`. All memory bytes outside `[offset, offset + 200)` — including any bytes sharing the first or last 32-byte word — MUST remain unmodified.
 
-`KECCAKF1600` only mutates local execution memory and MUST be permitted in `STATICCALL` frames.
+`KECCAKF1600` only mutates local execution memory and MUST be permitted in `STATICCALL` frames. Upon normal completion, the program counter advances by 1.
 
 ## Rationale
 
 ### In-place memory interface
 
-A 1600-bit state is 200 bytes, which neither aligns to 32-byte EVM words nor fits within the 16-item stack reach of `DUP` and `SWAP` instructions. In sponge constructions, callers naturally XOR absorbed message blocks into a 200-byte memory buffer and read squeezed output bytes from that same buffer. Operating in place on a single `offset` keeps the opcode signature minimal, avoids stack juggling, and eliminates source/destination overlap edge cases. Callers that need to retain the pre-permutation state can copy it beforehand with `MCOPY`.
+A 1600-bit state is 200 bytes, which neither aligns to 32-byte EVM words nor fits within the 16-item stack reach of `DUP` and `SWAP` instructions. In sponge constructions, callers naturally XOR absorbed message blocks into a 200-byte memory buffer and read squeezed output bytes from that same buffer. Operating in place on a single `offset` keeps the opcode signature minimal, avoids `DUP1` overhead on every sponge step, and eliminates source/destination overlap edge cases. Callers that need to reuse a precomputed midstate (for example, in keyed sponges or branching trees) can copy the 200-byte buffer beforehand using `MCOPY` ([EIP-5656](./eip-5656.md)).
 
-### Opcode assignment
+### Fixed 24 rounds
 
-Opcode `0x21` is unassigned and sits immediately after `KECCAK256` (`0x20`) in the cryptographic opcode range.
+Fixing the round count to 24 (Keccak-f[1600]) rather than exposing a configurable round count (`KECCAK-p[1600, n_r]`) keeps the stack interface to a single operand, prevents accidental weakened-round usage, and gives zero-knowledge Ethereum Virtual Machine (ZK-EVM) provers a single fixed-shape circuit. Although this omits 12-round variants such as TurboSHAKE and KangarooTwelve, 24-round Keccak-f[1600] covers all NIST FIPS 202 functions (SHA-3 and SHAKE) and Ethereum's Keccak-256.
 
-### Byte ordering
+### Opcode assignment and byte ordering
 
-Using the FIPS 202 little-endian lane layout allows callers to absorb and squeeze message bytes directly in memory without byte-swapping, and matches the native memory layout used by existing client Keccak implementations.
+Opcode `0x21` is unassigned and sits immediately after `KECCAK256` (`0x20`) in the cryptographic opcode range. Note that `KECCAKF1600` is the first opcode in `0x00..0x2F` that writes to memory, so static analyzers, compilers, and tracers must account for its 200-byte memory write effect.
+
+Using the FIPS 202 little-endian lane layout allows callers to absorb and squeeze message bytes directly in memory without byte-swapping. It also matches the native state representation already used by execution client Keccak implementations.
 
 ### Gas cost
 
-The static cost of `30` gas plus standard memory expansion cost matches the base cost of `KECCAK256`, which performs one `Keccak-f[1600]` permutation for an empty input. Exposing `KECCAKF1600` as an opcode rather than a precompile avoids call-frame overhead and buffer copying, which matters for multi-permutation workloads such as SHAKE128 and SHAKE256. The static gas constant may be adjusted based on execution client and proving benchmarks.
+The static cost of 60 gas plus standard memory expansion cost matches `KECCAK256(0, 135)` (one non-empty permutation block: `30 + 6 * 5 = 60` gas) and remains comfortably above the 24-gas cost of a 200-byte `MCOPY` to account for 400 bytes of memory I/O (200 bytes read plus 200 bytes written, spanning up to 8 unaligned words each) alongside the 24-round permutation. Exposing `KECCAKF1600` as an opcode rather than a precompile avoids `STATICCALL` frame overhead and calldata/returndata copying for multi-permutation workloads such as SHAKE128 and SHAKE256. The static gas constant is provisional and should be finalized against execution client benchmarks (including unaligned write-back such as `offset = 25`) and ZK-EVM proving costs (cf. [EIP-7667](./eip-7667.md)), where significantly higher hash proving costs could favor raising the constant or pairing with higher-level sponge precompiles.
 
 ## Backwards Compatibility
 
@@ -78,11 +85,13 @@ This EIP introduces a previously unassigned opcode (`0x21`). Existing contracts 
 
 ## Test Cases
 
-In each test case below, `KECCAKF1600` is executed with `offset = 0` on initially empty memory. Expanding memory from 0 bytes to 224 bytes (7 words) costs `21` gas, so total gas used is `30 + 21 = 51` gas.
+### Case 1: All-zero state from empty memory
 
-### Case 1: All-zero state
+- Pre-state: `offset = 0`, `len(memory) = 0`
+- Post-state: `MSIZE = 224` (7 words)
+- Gas used: `60 + 21 = 81`
 
-Input (200 bytes of `0x00`):
+Input (`memory[0 : 200]`, 200 zero bytes):
 
 ```text
 0000000000000000000000000000000000000000000000000000000000000000
@@ -94,7 +103,7 @@ Input (200 bytes of `0x00`):
 0000000000000000
 ```
 
-Output (200 bytes):
+Output (`memory[0 : 200]`):
 
 ```text
 e7dde140798f25f18a47c033f9ccd584eea95aa61e2698d54d49806f304715bd
@@ -106,9 +115,13 @@ f270c98cf2febe641166c47b95703661cb0ed04f555a7cb8c832cf1c8ae83e8c
 49a2ec5c7bfff1ea
 ```
 
-### Case 2: Padded empty Keccak-256 block
+### Case 2: Padded empty Keccak-256 block (partial memory expansion)
 
-Input (200 bytes: `B[0] = 0x01`, `B[135] = 0x80`, all other bytes `0x00`):
+- Pre-state: `offset = 0`, `len(memory) = 160` (5 words, e.g., after `MSTORE8(0, 0x01)` and `MSTORE8(135, 0x80)`), with `B[0] = 0x01`, `B[135] = 0x80`, and all other bytes `0x00`
+- Post-state: `MSIZE = 224` (7 words)
+- Gas used: `60 + (21 - 15) = 66`
+
+Input (`memory[0 : 200]` after zero-extension):
 
 ```text
 0100000000000000000000000000000000000000000000000000000000000000
@@ -120,7 +133,7 @@ Input (200 bytes: `B[0] = 0x01`, `B[135] = 0x80`, all other bytes `0x00`):
 0000000000000000
 ```
 
-Output (200 bytes; the first 32 bytes equal `KECCAK256("")`):
+Output (`memory[0 : 200]`; the first 32 bytes equal `KECCAK256("")`):
 
 ```text
 c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470
@@ -132,9 +145,13 @@ baacb2a7ecb8e8de2145cf1db7623b16916d7210991b576bbe182362cf22fab7
 d7af9f77f71afea3
 ```
 
-### Case 3: Padded empty SHA3-256 block
+### Case 3: Padded empty SHA3-256 block (pre-expanded memory)
 
-Input (200 bytes: `B[0] = 0x06`, `B[135] = 0x80`, all other bytes `0x00`):
+- Pre-state: `offset = 0`, `len(memory) = 224` (7 words), with `B[0] = 0x06`, `B[135] = 0x80`, and all other bytes `0x00`
+- Post-state: `MSIZE = 224` (7 words)
+- Gas used: `60` (0 expansion gas)
+
+Input (`memory[0 : 200]`):
 
 ```text
 0600000000000000000000000000000000000000000000000000000000000000
@@ -146,7 +163,7 @@ Input (200 bytes: `B[0] = 0x06`, `B[135] = 0x80`, all other bytes `0x00`):
 0000000000000000
 ```
 
-Output (200 bytes; the first 32 bytes equal `SHA3-256("")`):
+Output (`memory[0 : 200]`; the first 32 bytes equal `SHA3-256("")`):
 
 ```text
 a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a
@@ -158,14 +175,47 @@ cc8ee4f1193dac03e934e4c1ec3a1978791ee8af23a987c2331f6001e34a6821
 e5707bfb0e6e1392
 ```
 
+### Case 4: Chained dense state at unaligned offset with adjacent-byte preservation
+
+- Pre-state: `offset = 25`, `len(memory) = 256` (8 words), `memory[0 : 25]` and `memory[225 : 256]` filled with `0xFF`, and `memory[25 : 225]` set to the 200-byte output of Case 1 (exercising all 25 lanes including capacity bytes `B[136..199]`)
+- Post-state: `MSIZE = 256`, `memory[0 : 25]` and `memory[225 : 256]` remain unchanged (`0xFF`), and `memory[25 : 225]` equals the output below
+- Gas used: `60`
+
+Output (`memory[25 : 225]`):
+
+```text
+3ccb6ef94d955c2d6db55770d02c336a6c6bd770128d3d0994d06955b2d9208a
+56f1e7e5994f9c4f38fb65daa2b957f90daf7512ae3d7785f710d8c347f2f4fa
+59879af7e69e1b1f25b498ee0fccfee4a168ceb9b661ce684f978fbac466eade
+f5b1af6e833dc433d9db1927045406e065128309f0a9f87c434717bfa64954fd
+404b99d833addd9774e70b5dfcd5ea483cb0b755eec8b8e3e9429e646e22a091
+7bddbae729310e90e8cca3fac59e2a20b63d1c4e4602345b59104ca4624e9f60
+5cbf8f6ad26cd020
+```
+
+### Case 5: Edge cases and exceptional halts
+
+Implementations should also verify the following boundary conditions:
+
+| Scenario | Pre-state | Expected result |
+| --- | --- | --- |
+| Stack underflow | Empty stack | Halt with stack underflow |
+| Exact OOG (empty memory) | `offset = 0`, `len(memory) = 0`, `gas = 80` | Halt with out-of-gas; memory unchanged |
+| Exact OOG (pre-expanded) | `offset = 0`, `len(memory) = 224`, `gas = 59` | Halt with out-of-gas; memory unchanged |
+| Word-expansion boundary | `offset = 24`, `len(memory) = 0` | Succeeds; `MSIZE = 224`; gas = 81 |
+| Word-expansion boundary +1 | `offset = 25`, `len(memory) = 0` | Succeeds; `MSIZE = 256`; gas = 84 |
+| Arithmetic overflow bounds | `offset` in `{2^64 - 200, 2^256 - 231, 2^256 - 201, 2^256 - 200, 2^256 - 1}` | Halt with out-of-gas; memory unchanged |
+| `STATICCALL` frame | `offset = 0`, `len(memory) = 0`, `gas >= 81` | Succeeds identically to Case 1 |
+
 ## Reference Implementation
 
-The following Python 3 function implements the 200-byte `Keccak-f[1600]` permutation:
+The following Python 3 code implements both the 200-byte Keccak-f[1600] permutation and the EVM opcode execution wrapper:
 
 ```python
 import struct
 
 MASK64 = (1 << 64) - 1
+GAS_KECCAKF1600 = 60
 
 ROUND_CONSTANTS = (
     0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
@@ -186,7 +236,7 @@ ROTATION_OFFSETS = (
 
 
 def rotl64(x: int, n: int) -> int:
-    return ((x << n) | (x >> (64 - n))) & MASK64
+    return x if n == 0 else ((x << n) | (x >> (64 - n))) & MASK64
 
 
 def keccak_f_1600(state: bytes) -> bytes:
@@ -217,13 +267,42 @@ def keccak_f_1600(state: bytes) -> bytes:
         a[0][0] ^= rc
 
     return struct.pack("<25Q", *(a[x][y] for y in range(5) for x in range(5)))
+
+
+def memory_cost(words: int) -> int:
+    return 3 * words + (words * words) // 512
+
+
+def keccakf1600_opcode(evm) -> None:
+    if len(evm.stack) < 1:
+        raise StackUnderflowError
+    offset = evm.stack.pop()
+
+    end = offset + 200
+    new_words = (end + 31) // 32
+    old_words = len(evm.memory) // 32
+    expansion_cost = (
+        memory_cost(new_words) - memory_cost(old_words) if new_words > old_words else 0
+    )
+
+    total_gas = GAS_KECCAKF1600 + expansion_cost
+    if evm.gas_left < total_gas:
+        raise OutOfGasError
+    evm.gas_left -= total_gas
+
+    if new_words > old_words:
+        evm.memory.extend(b"\x00" * ((new_words - old_words) * 32))
+
+    state = bytes(evm.memory[offset : offset + 200])
+    evm.memory[offset : offset + 200] = keccak_f_1600(state)
+    evm.pc += 1
 ```
 
 ## Security Considerations
 
-`KECCAKF1600` is a stateless, fixed-size permutation that performs constant work over 200 bytes of memory and charges standard EVM memory expansion gas, so its memory-exhaustion profile matches other memory-touching opcodes. Gas pricing should still be verified against execution client and ZK-EVM proving benchmarks to rule out computational denial-of-service vectors.
+`KECCAKF1600` is a stateless, fixed-size permutation that performs constant work over 200 bytes of memory and charges standard EVM memory expansion gas, so its memory-exhaustion profile matches other memory-touching opcodes. Gas pricing should still be verified against execution client benchmarks (including unaligned memory write-back) and ZK-EVM proving costs to rule out computational denial-of-service vectors. Clients targeting big-endian hosts or strict-alignment architectures must decode and encode the 200-byte slice explicitly in little-endian order rather than casting an unaligned memory pointer.
 
-Because `KECCAKF1600` exposes the raw permutation rather than a complete hash function, contracts implementing sponge constructions (such as SHA-3 or SHAKE) are responsible for enforcing proper domain separation, padding, and capacity isolation.
+Because `KECCAKF1600` exposes the raw permutation rather than a complete hash function, contracts implementing sponge constructions (such as SHA-3 or SHAKE) are responsible for enforcing proper domain separation, padding, and capacity isolation. In particular, every standard FIPS 202 sponge rate (72, 104, 136, and 168 bytes) is congruent to 8 mod 32, so absorbing the trailing 8 bytes of a rate block with an unmasked 32-byte `MSTORE` will corrupt the capacity bytes of the state. Callers must also handle single-byte padding (`len % rate == rate - 1`), where the domain-separation byte and final `0x80` bit XOR into the same byte (`0x81` for Keccak, `0x86` for SHA-3, `0x9F` for SHAKE).
 
 ## Copyright
 
