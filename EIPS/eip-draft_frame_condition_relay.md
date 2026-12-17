@@ -66,7 +66,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
   - an expiry verifier frame runs the code at `EXPIRY_VERIFIER`;
   - a frame that runs the default code puts its resolved target in the code set;
   - a proof frame whose verifier is a protocol verifier adds nothing.
-- A validation is **eligible** when its validation prefix has no `deploy` frame, it runs no `CALLCODE` (`0xf2`) with a non-zero value, and the coinbase of the block environment it ran in is not in its code set.
+- A validation is **eligible** when its validation prefix has no `deploy` frame, it runs no `CALLCODE` (`0xf2`) with a non-zero value, the coinbase of the block environment it ran in is not in its code set, and, for a transaction that selects nonce keys under [EIP-8250](./eip-8250.md), it does not read `TXPARAM_LEGACY_NONCE`.
 
 ### Messages
 
@@ -133,6 +133,7 @@ A condition makes a failure blamable only if the transaction, the fork rules and
 - storage, through `SLOAD` and natively evaluated frames: the read set;
 - code, through frame dispatch, calls, delegations, `EXTCODE*` and precompiles that read code: the code set;
 - balances: `BALANCE` and `SELFBALANCE` are banned. `CALLCODE` with a value shows whether the executing account's balance covers it, as EIP-8141 notes for proof frames, so a validation that runs it is not eligible. The payer's balance is a precondition, and the sender's existence shows in its code hash, as below;
+- the sender's nonce: the receiver checks the transaction's nonce as a precondition. Under EIP-8250, a transaction that selects nonce keys can also read the sender's legacy account nonce through `TXPARAM_LEGACY_NONCE`, which is neither a precondition nor in the condition, so a validation that reads it is not eligible;
 - the block: its context opcodes are banned, the expiry is a precondition, and the base fees enter only through the fee checks, which are preconditions;
 - gas: `GAS` is banned except right before a call, but `FRAMEPARAM` returns the gas that earlier frames used. That depends on the code path and on which addresses were warm. Only `tx.sender`, the precompiles and the coinbase are warm at the start, so a validation whose code set holds the coinbase is not eligible. State gas arises in the prefix only in a `deploy` frame and in `APPROVE`'s account-creation charge;
 - transient storage: EIP-8141 discards it between frames, and within a frame it follows from the inputs above;
