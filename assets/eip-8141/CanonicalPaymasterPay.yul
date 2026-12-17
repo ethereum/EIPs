@@ -2,7 +2,7 @@
 /// because Solidity cannot emit `TXPARAM`, `HASCLAIM`, or `APPROVE`.
 ///
 /// Calldata is two words: `owner || verifier`. If the transaction proves the claim
-/// `(verifier, owner, compute_sig_hash(tx))`, i.e. `owner`'s signature over the canonical signature hash,
+/// `0x2020 || leftpad32(owner) || compute_sig_hash(tx)` under `verifier`, i.e. `owner`'s signature over the canonical signature hash,
 /// the helper calls `APPROVE(APPROVE_PAYMENT)`, which under `DELEGATECALL` approves the calling paymaster
 /// as payer. Otherwise it reverts with `InvalidProof()`, or halts outside a frame transaction.
 ///
@@ -30,9 +30,12 @@ object "CanonicalPaymasterPay" {
                 value := verbatim_1i_1o(hex"b0", param)
             }
 
-            // HASCLAIM takes verifier on top of the stack, then key, then msg.
+            // HASCLAIM reads the resolved claim: two lengths, padded owner and signing hash.
             function hasClaim(verifier, key, msg) -> found {
-                found := verbatim_3i_1o(hex"b4", verifier, key, msg)
+                mstore(0, shl(240, 0x2020))
+                mstore(2, key)
+                mstore(34, msg)
+                found := verbatim_3i_1o(hex"b4", verifier, 0, 66)
             }
 
             function invalidProof() {
