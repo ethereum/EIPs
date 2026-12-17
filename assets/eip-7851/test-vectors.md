@@ -11,10 +11,10 @@ Actors: `A` an undelegated EOA (the stealth output) holding value; `D` the initi
 
 | # | Case | Transaction | Expected post-state of `A` | Other expectations |
 |---|---|---|---|---|
-| 1 | atomic success | type 4 from `R`, authorization (A -> D, nonce 0), call `A.sweepAndLock(T, D2, ok)` | code `0xef0101 \|\| D2`; nonce 1 | `T` holds the swept value; receipt status 1 |
-| 2 | top-level revert after SETSELFDELEGATE | same, `mode = revert at top level` | code `0xef0100 \|\| D` (authorization survives the revert, as under EIP-7702); nonce 1; no pending indicator | sweep rolled back: `A` keeps its value, `T` unchanged; receipt status 0 |
-| 3 | SETSELFDELEGATE inside an intermediate frame that later reverts, outer call succeeds | same; `SETSELFDELEGATE` ends its own frame successfully, the intermediate frame that called it then reverts, the outer call catches that and returns | code `0xef0100 \|\| D` | sweep stays applied; receipt status 1 |
-| 4 | two SETSELFDELEGATE in one tx (D2, then D3), both succeed | same, two sub-calls | code `0xef0101 \|\| D3` (last pending wins) | each execution that records a new indicator charges 100 + 9000; recording the same indicator again charges 100 only |
+| 1 | atomic success | type 4 from `R`, authorization (A -> D, nonce 0), call `A.sweepAndLock(T, D2, ok)` | code `0xef0101 || D2`; nonce 1 | `T` holds the swept value; receipt status 1 |
+| 2 | top-level revert after SETSELFDELEGATE | same, `mode = revert at top level` | code `0xef0100 || D` (authorization survives the revert, as under EIP-7702); nonce 1; no pending indicator | sweep rolled back: `A` keeps its value, `T` unchanged; receipt status 0 |
+| 3 | SETSELFDELEGATE inside an intermediate frame that later reverts, outer call succeeds | same; `SETSELFDELEGATE` ends its own frame successfully, the intermediate frame that called it then reverts, the outer call catches that and returns | code `0xef0100 || D` | sweep stays applied; receipt status 1 |
+| 4 | two SETSELFDELEGATE in one tx (D2, then D3), both succeed | same, two sub-calls | code `0xef0101 || D3` (last pending wins) | each execution that records a new indicator charges 100 + 9000; recording the same indicator again charges 100 only |
 | 5 | account without a delegation indicator | a regular contract executes `0xA7` | code unchanged | exceptional halt of that frame |
 | 6 | wallet rule (EIPs PR 12884), not consensus | wallet asked to `SETSELFDELEGATE(D2)` where `D2` authorizes sweeps only by `ecrecover` of the one-time key | wallet refuses to build the transaction | consensus would accept it; with EIP-8151 active the funds could lock, so this case belongs in wallet test suites, not in client state tests |
 
@@ -45,3 +45,34 @@ function delegation(address a) view returns (bool delegated, bool ecdsaDisabled,
 }
 ```
 
+
+## Case 7: SETSELFDELEGATE in initcode (EIPs PR 12947)
+
+[PR 12947](https://github.com/ethereum/EIPs/pull/12947) lets `SETSELFDELEGATE` run while the account is under construction, so a factory can create an account that starts as an ECDSA-disabled delegation. `factory-cases.json` (format in `factory-schema.json`) has 14 sub-cases for this path. The account is created by the factory `0xfafa...fafa`, with salt 1 for `CREATE2`.
+
+| Sub-case | What happens | Expected |
+|---|---|---|
+| f01 | `CREATE2`, initcode `PUSH20 D1, SETSELFDELEGATE, STOP` | created, code `0xef0101 || D1` |
+| f02 | same initcode with `CREATE` | created, code `0xef0101 || D1` |
+| f03, f04 | the initcode reaches `SETSELFDELEGATE` through `DELEGATECALL` or `CALLCODE` | recorded and deposited |
+| f05 | D1 recorded through `DELEGATECALL`, then the initcode returns one byte | creation fails as for invalid code |
+| f06 | D1 recorded through `DELEGATECALL`, then the initcode reverts | creation fails |
+| f07 | the frame that recorded D1 reverts, the initcode catches it and stops | created with empty code |
+| f08 | `SETSELFDELEGATE(0)` in initcode | halt, creation fails |
+| f09 | `SETSELFDELEGATE` through `STATICCALL` from initcode | halt of that frame, created with empty code |
+| f10 | D1 recorded, then D2 | deposited `0xef0101 || D2`, 9100 + 9100 gas |
+| f11 | D1 recorded twice | second record 100 gas |
+| f12, f13 | the initcode carries a 32-byte public key commitment, two different commitments | two different `CREATE2` addresses |
+| f14 | initcode without `SETSELFDELEGATE` that returns runtime code | normal creation |
+
+Status: checked against the reference state machine in `generate_vectors.py` only. revm does not implement `SETSELFDELEGATE`, so these sub-cases have not run on an EVM or a client that implements PR 12947. The `CREATE2` addresses are cross-checked with `cast create2` and with the Solidity formula.
+
+Gas is the opcode charge only (100, or 100 + 9000 for a write). The code deposit cost of the 23 bytes is not included. PR 12947 notes that the write may be charged twice and leaves that open.
+
+## Generator
+
+`generate_vectors.py` (standard library only) regenerates `cases.json` and `factory-cases.json` byte for byte:
+
+```
+python3 assets/eip-7851/generate_vectors.py --check
+```
