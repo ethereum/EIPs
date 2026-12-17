@@ -22,6 +22,11 @@ SECTIONS
   .text : { *(.text.init) *(.text .text.*) } >rom :text
   . = ALIGN(8);
   .rodata : { *(.rodata .rodata.* .srodata .srodata.*) } >rom :rodata
+  .init_array : {
+    __init_array_start = .;
+    KEEP(*(.init_array .init_array.*))
+    __init_array_end = .;
+  } >rom :rodata
   .data : { *(.data .data.* .sdata .sdata.* .got .got.*) } >ram :data
   .bss : { *(.bss .bss.* .sbss .sbss.* COMMON) } >ram :data
   PROVIDE(__zstack_top = 0xa0400000);

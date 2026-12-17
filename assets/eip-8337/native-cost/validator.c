@@ -26,7 +26,7 @@ enum { REQ_NONE, REQ_LABEL, REQ_ENTRY };
 
 typedef struct { int32_t pc, off, entry, push; } Item;
 
-/* per position (entry id = its pc; top-level code = index n) */
+/* per position (entry id = its pc; top-level code = position 0) */
 static uint8_t  vis[MAXN + 2], required[MAXN + 2];
 static uint8_t  top_level[MAXN + 2], returning[MAXN + 2];
 static int32_t  voff[MAXN + 2], vent[MAXN + 2];
@@ -111,7 +111,7 @@ static int validate(const uint8_t *code, int32_t n, int32_t limit)
         scan_op[i] = (uint8_t)o;
         i += 1 + (o > 0x5F && o <= 0x7F ? o - 0x5F : 0);
     }
-    const int32_t outer = n;
+    const int32_t outer = 0;
     touch(outer);
     work[0] = (Item){0, 0, outer, -1};
     nwork = 1;
