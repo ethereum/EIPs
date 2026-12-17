@@ -1,5 +1,5 @@
 ---
-title: eth/XX - relay frame validity conditions
+title: eth/XX - Relay Frame Validity Conditions
 description: Send each frame transaction with a hash of the state its validation read, so failing on the same inputs is the forwarding peer's fault
 author: Csaba Kiraly (@cskiraly)
 discussions-to: https://ethereum-magicians.org/t/placeholder/0
