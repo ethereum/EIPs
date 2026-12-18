@@ -1,36 +1,44 @@
-@startdot
-digraph admission {
-  graph [rankdir=TB, nodesep=0.32, ranksep=0.48]
-  node [shape=box, style=rounded, fontname="sans-serif", fontsize=12]
-  edge [fontname="sans-serif", fontsize=11]
-
-  admission [label="Admission checks pass?\nCalldata, inhibitor, payment, and applicable cap", shape=diamond, style="", group=main]
-  rejected [label="Revert"]
-  dispatch [label="Dispatch call", group=main]
-  { rank=same; admission; rejected }
-  admission:s -> dispatch:n [label="Yes", weight=10]
-  admission:e -> rejected:w [label="No"]
-
-  deposit [label="Key unused\nand proof valid?", shape=diamond, style=""]
-  preregister [label="Key unused, commitment\nvalid, and proof valid?", shape=diamond, style=""]
-  finalize [label="Stored commitment\nmatches?", shape=diamond, style=""]
-  topup [label="Key occupied?", shape=diamond, style=""]
-  dispatch -> deposit [label="Deposit"]
-  dispatch -> preregister [label="Preregister"]
-  dispatch -> finalize [label="Finalize"]
-  dispatch -> topup [label="Top-up"]
-
-  apply_deposit [label="Mark key occupied\nCount and emit deposit"]
-  reserve [label="Store message commitment"]
-  apply_topup [label="Count and emit top-up"]
-  reject_call [label="Revert"]
-  deposit -> apply_deposit [label="Yes"]
-  preregister -> reserve [label="Yes"]
-  finalize -> apply_deposit [label="Yes"]
-  topup -> apply_topup [label="Yes"]
-  deposit -> reject_call [label="No"]
-  preregister -> reject_call [label="No"]
-  finalize -> reject_call [label="No"]
-  topup -> reject_call [label="No"]
-}
-@enddot
+@startuml
+skinparam monochrome true
+start
+:Check calldata and inhibitor;
+:Check payment and cap for funding calls;
+if (Admission checks pass?) then (yes)
+  switch (Call)
+  case (Deposit)
+    if (Key unused and proof valid?) then (yes)
+      :Mark key occupied;
+      :Count and emit deposit;
+    else (no)
+      :Revert;
+      stop
+    endif
+  case (Preregister)
+    if (Key unused, commitment valid, and proof valid?) then (yes)
+      :Store message commitment;
+    else (no)
+      :Revert;
+      stop
+    endif
+  case (Finalize)
+    if (Stored commitment matches?) then (yes)
+      :Mark key occupied;
+      :Count and emit deposit;
+    else (no)
+      :Revert;
+      stop
+    endif
+  case (Top-up)
+    if (Key occupied?) then (yes)
+      :Count and emit top-up;
+    else (no)
+      :Revert;
+      stop
+    endif
+  endswitch
+else (no)
+  :Revert;
+  stop
+endif
+stop
+@enduml
