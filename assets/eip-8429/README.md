@@ -7,7 +7,7 @@ The protocol form of EIP-8429 needs a client change. This is the form that ships
 - `NativeSink.sol`: the chain's half. Ownerless, receive-only. On L1 this role is the EIP's StakeVault, which deposits to the beacon chain; on a rollup it holds.
 - `IVenue.sol`: the adapter interface a settler sells through.
 
-Compiles with solc 0.8.26+ against OpenZeppelin 5. Tests, venue adapters, the stake pool and the deployment scripts live with the running deployment.
+Compiles with solc 0.8.26+ against OpenZeppelin 5. The expected behavior of the token, the settler, venue adapters and the sink is described in the EIP's Test Cases and Rationale sections.
 
 ## Naming
 
@@ -15,4 +15,4 @@ This draft was opened under the provisional number 12384 and the contracts deplo
 
 ## Stake vault
 
-`StakeVault.sol` is the vault the protocol form pays into, and what `NativeSink` stands in for on a chain with no validator set. It never creates a validator: an operator does, and the vault tops up one it has proven, through EIP-4788, to carry its withdrawal credentials. The proposal’s Test Cases section lists the expected behavior. This directory includes the vault source, but not the external test suite or proof-generation script.
+`StakeVault.sol` is the vault the protocol form pays into, and what `NativeSink` stands in for on a chain with no validator set. It never creates a validator: an operator does, and the vault tops up one it has proven, through EIP-4788, to carry its withdrawal credentials. The EIP's Test Cases and Stake vaults and the sink sections list the expected behavior, and this directory includes the vault source.
