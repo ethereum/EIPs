@@ -17,5 +17,7 @@ else Top-up
  Dep --> EL: Top-up log
 end
 EL -> CL: Two request lists derived from transaction logs
-CL -> CL: Process deposits before top-ups
+CL -> CL: Queue deposits before top-ups
+CL -> CL: Apply earlier deposit for the key first
+CL -> CL: At top-up application, credit the matching validator if present
 @enduml

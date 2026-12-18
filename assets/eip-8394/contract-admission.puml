@@ -1,6 +1,12 @@
 @startuml
 skinparam monochrome true
 start
+if (Capacity query?) then (yes)
+  :Require empty payload and zero value;
+  :Return remaining slots for both paths,
+  or two zeros while inhibited;
+  stop
+endif
 :Check calldata, inhibitor, payment, and path cap;
 if (Admission checks pass?) then (yes)
 else (no)

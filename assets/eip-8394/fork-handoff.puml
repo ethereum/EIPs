@@ -14,7 +14,8 @@ group H* through Izar's parent block
 end
 group Izar block
  note over EL,Reg: EIP-8483 forwarding stops
+ note right of CL: Close legacy deposit ingress for Izar and later payloads
  EL -> Dep: End-of-block call clears inhibitor
 end
-note over EL,Dep: Public calls open in the next block
+note over EL,Dep: Deposit and top-up calls open in the next block
 @enduml
