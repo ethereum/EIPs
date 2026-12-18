@@ -2,6 +2,8 @@
 
 What an attacker can do to the registration queue, what it costs, and how the fee changes that.
 
+The gas figures below were measured on the 2,064-byte request with a six-slot record, before registrations moved to 2,394 bytes and a five-slot record. The EIP's "Gas cost before and after activation" section has the honest-request figures for the current layout. The spam figures have not been measured again.
+
 ## Assumptions
 
 | | |
