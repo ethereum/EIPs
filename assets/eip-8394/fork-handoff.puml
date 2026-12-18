@@ -10,12 +10,12 @@ group H* through Izar's parent block
  Reg --> EL: Registration records
  EL -> Dep: Record forwarded public keys
  EL -> CL: Forward registrations
- note right of Dep: Public deposits and top-ups stay inhibited
+ note right of Dep: Funding and preregistration stay inhibited
 end
 group Izar block
- note over EL,Reg: EIP-8483 forwarding stops
- note right of CL: Close legacy deposit ingress for Izar and later payloads
+ note over EL,Reg: EIP-8483 validator forwarding stops
+ note over EL,CL: Stop forwarding and reject EIP-6110 deposit requests
  EL -> Dep: End-of-block call clears inhibitor
 end
-note over EL,Dep: Deposit and top-up calls open in the next block
+note over EL,Dep: Funding and preregistration open in the next block
 @enduml

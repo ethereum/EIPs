@@ -1,1 +1,182 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" data-diagram-type="ACTIVITY" style="width:655px;height:825px;background:#FFFFFF;" width="655px" height="825px" viewBox="0 0 655 825" zoomAndPan="magnify" preserveAspectRatio="none" contentStyleType="text/css"><?plantuml 1.2026.8?><defs/><g font-family="sans-serif" lengthAdjust="spacing"><ellipse cx="375.394" cy="25" rx="10" ry="10" fill="#222" style="stroke:#222;stroke-width:1;"/><rect x="253.943" y="103.478" width="242.902" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="263.943" y="125.079" fill="#000" font-size="12" textLength="222.902">Require empty payload and zero value</text><rect x="253.676" y="157.61" width="243.436" height="48.266" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="263.676" y="179.212" fill="#000" font-size="12" textLength="223.436">Return remaining slots for both paths,</text><text x="263.676" y="193.345" fill="#000" font-size="12" textLength="162.434">or two zeros while inhibited</text><ellipse cx="375.394" cy="236.876" rx="11" ry="11" fill="none" style="stroke:#222;stroke-width:1;"/><ellipse cx="375.394" cy="236.876" rx="6" ry="6" fill="#222" style="stroke:#222;stroke-width:1;"/><polygon points="333.59,55,417.197,55,429.197,67,417.197,79,333.59,79,321.59,67,333.59,55" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"/><text x="379.394" y="89.635" fill="#000" font-size="11" textLength="17.483">yes</text><text x="333.59" y="71.157" fill="#000" font-size="11" textLength="83.606">Capacity query?</text><rect x="224.025" y="289.876" width="302.738" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="234.025" y="311.478" fill="#000" font-size="12" textLength="282.738">Check calldata, inhibitor, payment, and path cap</text><rect x="347.109" y="392.486" width="56.568" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="357.109" y="414.088" fill="#000" font-size="12" textLength="36.568">Revert</text><ellipse cx="375.394" cy="466.053" rx="11" ry="11" fill="none" style="stroke:#222;stroke-width:1;"/><ellipse cx="375.394" cy="466.053" rx="6" ry="6" fill="#222" style="stroke:#222;stroke-width:1;"/><polygon points="311.386,344.009,439.401,344.009,451.401,356.009,439.401,368.009,311.386,368.009,299.386,356.009,311.386,344.009" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"/><text x="379.394" y="378.644" fill="#000" font-size="11" textLength="13.583">no</text><text x="311.386" y="360.166" fill="#000" font-size="11" textLength="128.015">Admission checks pass?</text><text x="451.401" y="353.688" fill="#000" font-size="11" textLength="17.483">yes</text><polygon points="324.535,519.053,426.253,519.053,438.253,531.053,426.253,543.053,324.535,543.053,312.535,531.053,324.535,519.053" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"/><text x="324.535" y="535.21" fill="#000" font-size="11" textLength="101.718">Deposit or top-up?</text><text x="272.901" y="528.732" fill="#000" font-size="11" textLength="39.633">deposit</text><text x="438.253" y="528.732" fill="#000" font-size="11" textLength="37.909">top-up</text><polygon points="124.898,553.053,296.65,553.053,308.65,565.053,296.65,577.053,124.898,577.053,112.898,565.053,124.898,553.053" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"/><text x="124.898" y="569.21" fill="#000" font-size="11" textLength="171.751">Key unused and signature valid?</text><text x="95.416" y="562.732" fill="#000" font-size="11" textLength="17.483">yes</text><text x="308.65" y="562.732" fill="#000" font-size="11" textLength="13.583">no</text><rect x="18.771" y="587.053" width="168.254" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="28.771" y="608.654" fill="#000" font-size="12" textLength="148.254">Mark public key occupied</text><rect x="16" y="641.186" width="173.797" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="26" y="662.787" fill="#000" font-size="12" textLength="153.797">Increment deposit counter</text><rect x="45.49" y="695.318" width="114.816" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="55.49" y="716.92" fill="#000" font-size="12" textLength="94.816">Emit deposit log</text><rect x="290.366" y="587.053" width="56.568" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="300.366" y="608.654" fill="#000" font-size="12" textLength="36.568">Revert</text><ellipse cx="318.65" cy="652.186" rx="11" ry="11" fill="none" style="stroke:#222;stroke-width:1;"/><ellipse cx="318.65" cy="652.186" rx="6" ry="6" fill="#222" style="stroke:#222;stroke-width:1;"/><polygon points="502.421,553.053,577.605,553.053,589.605,565.053,577.605,577.053,502.421,577.053,490.421,565.053,502.421,553.053" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"/><text x="502.421" y="569.21" fill="#000" font-size="11" textLength="75.185">Key occupied?</text><text x="472.938" y="562.732" fill="#000" font-size="11" textLength="17.483">yes</text><text x="589.605" y="562.732" fill="#000" font-size="11" textLength="13.583">no</text><rect x="386.934" y="587.053" width="171.916" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="396.934" y="608.654" fill="#000" font-size="12" textLength="151.916">Increment top-up counter</text><rect x="416.424" y="641.186" width="112.936" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="426.424" y="662.787" fill="#000" font-size="12" textLength="92.936">Emit top-up log</text><rect x="578.85" y="587.053" width="56.568" height="34.133" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;" rx="12.5" ry="12.5"/><text x="588.85" y="608.654" fill="#000" font-size="12" textLength="36.568">Revert</text><ellipse cx="607.134" cy="652.186" rx="11" ry="11" fill="none" style="stroke:#222;stroke-width:1;"/><ellipse cx="607.134" cy="652.186" rx="6" ry="6" fill="#222" style="stroke:#222;stroke-width:1;"/><polygon points="375.394,739.451,387.394,751.451,375.394,763.451,363.394,751.451,375.394,739.451" fill="#F1F1F1" style="stroke:#181818;stroke-width:0.5;stroke-linejoin:miter;stroke-miterlimit:10;"/><ellipse cx="375.394" cy="794.451" rx="11" ry="11" fill="none" style="stroke:#222;stroke-width:1;"/><ellipse cx="375.394" cy="794.451" rx="6" ry="6" fill="#222" style="stroke:#222;stroke-width:1;"/><line x1="375.394" y1="137.61" x2="375.394" y2="157.61" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,147.61,375.394,157.61,379.394,147.61,375.394,151.61" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="375.394" y1="205.876" x2="375.394" y2="225.876" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,215.876,375.394,225.876,379.394,215.876,375.394,219.876" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="375.394" y1="79" x2="375.394" y2="103.478" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,93.478,375.394,103.478,379.394,93.478,375.394,97.478" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="429.197" y1="67" x2="507.111" y2="67" style="stroke:#181818;stroke-width:1;"/><polygon points="503.111,162.677,507.111,172.677,511.111,162.677,507.111,166.677" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="507.111" y1="67" x2="507.111" y2="269.876" style="stroke:#181818;stroke-width:1;"/><line x1="507.111" y1="269.876" x2="375.394" y2="269.876" style="stroke:#181818;stroke-width:1;"/><line x1="375.394" y1="269.876" x2="375.394" y2="289.876" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,279.876,375.394,289.876,379.394,279.876,375.394,283.876" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="375.394" y1="35" x2="375.394" y2="55" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,45,375.394,55,379.394,45,375.394,49" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="375.394" y1="426.619" x2="375.394" y2="455.053" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,445.053,375.394,455.053,379.394,445.053,375.394,449.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="375.394" y1="368.009" x2="375.394" y2="392.486" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,382.486,375.394,392.486,379.394,382.486,375.394,386.486" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="451.401" y1="356.009" x2="463.401" y2="356.009" style="stroke:#181818;stroke-width:1;"/><polygon points="459.401,425.053,463.401,435.053,467.401,425.053,463.401,429.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="463.401" y1="356.009" x2="463.401" y2="499.053" style="stroke:#181818;stroke-width:1;"/><line x1="463.401" y1="499.053" x2="375.394" y2="499.053" style="stroke:#181818;stroke-width:1;"/><line x1="375.394" y1="499.053" x2="375.394" y2="519.053" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,509.053,375.394,519.053,379.394,509.053,375.394,513.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="375.394" y1="324.009" x2="375.394" y2="344.009" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,334.009,375.394,344.009,379.394,334.009,375.394,338.009" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="102.898" y1="621.186" x2="102.898" y2="641.186" style="stroke:#181818;stroke-width:1;"/><polygon points="98.898,631.186,102.898,641.186,106.898,631.186,102.898,635.186" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="102.898" y1="675.318" x2="102.898" y2="695.318" style="stroke:#181818;stroke-width:1;"/><polygon points="98.898,685.318,102.898,695.318,106.898,685.318,102.898,689.318" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="318.65" y1="621.186" x2="318.65" y2="641.186" style="stroke:#181818;stroke-width:1;"/><polygon points="314.65,631.186,318.65,641.186,322.65,631.186,318.65,635.186" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="112.898" y1="565.053" x2="102.898" y2="565.053" style="stroke:#181818;stroke-width:1;"/><line x1="102.898" y1="565.053" x2="102.898" y2="587.053" style="stroke:#181818;stroke-width:1;"/><polygon points="98.898,577.053,102.898,587.053,106.898,577.053,102.898,581.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="308.65" y1="565.053" x2="318.65" y2="565.053" style="stroke:#181818;stroke-width:1;"/><line x1="318.65" y1="565.053" x2="318.65" y2="587.053" style="stroke:#181818;stroke-width:1;"/><polygon points="314.65,577.053,318.65,587.053,322.65,577.053,318.65,581.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="102.898" y1="729.451" x2="102.898" y2="751.451" style="stroke:#181818;stroke-width:1;"/><line x1="102.898" y1="751.451" x2="363.394" y2="751.451" style="stroke:#181818;stroke-width:1;"/><polygon points="353.394,747.451,363.394,751.451,353.394,755.451,357.394,751.451" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="472.892" y1="621.186" x2="472.892" y2="641.186" style="stroke:#181818;stroke-width:1;"/><polygon points="468.892,631.186,472.892,641.186,476.892,631.186,472.892,635.186" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="607.134" y1="621.186" x2="607.134" y2="641.186" style="stroke:#181818;stroke-width:1;"/><polygon points="603.134,631.186,607.134,641.186,611.134,631.186,607.134,635.186" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="490.421" y1="565.053" x2="472.892" y2="565.053" style="stroke:#181818;stroke-width:1;"/><line x1="472.892" y1="565.053" x2="472.892" y2="587.053" style="stroke:#181818;stroke-width:1;"/><polygon points="468.892,577.053,472.892,587.053,476.892,577.053,472.892,581.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="589.605" y1="565.053" x2="607.134" y2="565.053" style="stroke:#181818;stroke-width:1;"/><line x1="607.134" y1="565.053" x2="607.134" y2="587.053" style="stroke:#181818;stroke-width:1;"/><polygon points="603.134,577.053,607.134,587.053,611.134,577.053,607.134,581.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="472.892" y1="675.318" x2="472.892" y2="751.451" style="stroke:#181818;stroke-width:1;"/><line x1="472.892" y1="751.451" x2="387.394" y2="751.451" style="stroke:#181818;stroke-width:1;"/><polygon points="397.394,747.451,387.394,751.451,397.394,755.451,393.394,751.451" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="312.535" y1="531.053" x2="210.774" y2="531.053" style="stroke:#181818;stroke-width:1;"/><line x1="210.774" y1="531.053" x2="210.774" y2="553.053" style="stroke:#181818;stroke-width:1;"/><polygon points="206.774,543.053,210.774,553.053,214.774,543.053,210.774,547.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="438.253" y1="531.053" x2="540.013" y2="531.053" style="stroke:#181818;stroke-width:1;"/><line x1="540.013" y1="531.053" x2="540.013" y2="553.053" style="stroke:#181818;stroke-width:1;"/><polygon points="536.013,543.053,540.013,553.053,544.013,543.053,540.013,547.053" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><line x1="375.394" y1="763.451" x2="375.394" y2="783.451" style="stroke:#181818;stroke-width:1;"/><polygon points="371.394,773.451,375.394,783.451,379.394,773.451,375.394,777.451" fill="#181818" style="stroke:#181818;stroke-width:1;stroke-linejoin:miter;stroke-miterlimit:10;"/><?plantuml-src bL2xRiCm3Dpz5HmJmFs1PYYAj4DHTEaVA18J4v55HQGIk5zVoNQQ1x9quS2x8-zEzXIYIQQ7dWFRBd6Fe2bZ8sgIDhI5nTf4Oqa7E6HCmyiIjCC0Ym5bsG0yV-CXKqB0FXPED8Dduy041p-O68x6PrnDHCqfGCBUKA2m0_6i0bjEi67jYbGxQGkpBFJ4erpWr957eD3HXXHTlIJAiS7WQDiyhpkqUx36UsVKj6SYfxPQwJ5eEtgfnmijhiP8hwud4U80jkgbm2AtoT0BmYBmdF68IUz-rqDl65b8HyiSdtByE-8cfCehyHC7o24BJjK8xO8fTM3jXznzgUNbbqbxY7dZoSA-YDdQ76ageC0VmPOYIpoO7u7b71JJZB_tT84yx-hwEj9Dg3bMOOp19jwKvzh_sS83jnSxa-oHcndvhvbnrjKl?></g></svg>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+ "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- Generated by graphviz version 15.1.1 (0)
+ -->
+<!-- Title: admission Pages: 1 -->
+<svg width="983pt" height="358pt"
+ viewBox="0.00 0.00 983.00 358.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 354)">
+<title>admission</title>
+<polygon fill="white" stroke="none" points="-4,4 -4,-354 979.14,-354 979.14,4 -4,4"/>
+<!-- admission -->
+<g id="node1" class="node">
+<title>admission</title>
+<polygon fill="none" stroke="black" points="433.5,-350 164.75,-316.5 433.5,-283 702.25,-316.5 433.5,-350"/>
+<text xml:space="preserve" text-anchor="middle" x="433.5" y="-317.85" font-family="sans-serif" font-size="12.00">Admission checks pass?</text>
+<text xml:space="preserve" text-anchor="middle" x="433.5" y="-305.1" font-family="sans-serif" font-size="12.00">Calldata, inhibitor, payment, and applicable cap</text>
+</g>
+<!-- rejected -->
+<g id="node2" class="node">
+<title>rejected</title>
+<path fill="none" stroke="black" d="M789.5,-334.5C789.5,-334.5 759.5,-334.5 759.5,-334.5 753.5,-334.5 747.5,-328.5 747.5,-322.5 747.5,-322.5 747.5,-310.5 747.5,-310.5 747.5,-304.5 753.5,-298.5 759.5,-298.5 759.5,-298.5 789.5,-298.5 789.5,-298.5 795.5,-298.5 801.5,-304.5 801.5,-310.5 801.5,-310.5 801.5,-322.5 801.5,-322.5 801.5,-328.5 795.5,-334.5 789.5,-334.5"/>
+<text xml:space="preserve" text-anchor="middle" x="774.5" y="-311.48" font-family="sans-serif" font-size="12.00">Revert</text>
+</g>
+<!-- admission&#45;&gt;rejected -->
+<g id="edge2" class="edge">
+<title>admission:e&#45;&gt;rejected:w</title>
+<path fill="none" stroke="black" d="M702.25,-316.5C711.24,-316.5 709.3,-326.43 717.75,-329.5 723.7,-331.67 726.05,-331.67 732,-329.5 735.43,-328.25 737.15,-325.87 738.58,-323.49"/>
+<polygon fill="black" stroke="black" points="740.6,-326.36 746.31,-317.43 736.28,-320.85 740.6,-326.36"/>
+<text xml:space="preserve" text-anchor="middle" x="724.88" y="-332.67" font-family="sans-serif" font-size="11.00">No</text>
+</g>
+<!-- dispatch -->
+<g id="node3" class="node">
+<title>dispatch</title>
+<path fill="none" stroke="black" d="M464,-235C464,-235 403,-235 403,-235 397,-235 391,-229 391,-223 391,-223 391,-211 391,-211 391,-205 397,-199 403,-199 403,-199 464,-199 464,-199 470,-199 476,-205 476,-211 476,-211 476,-223 476,-223 476,-229 470,-235 464,-235"/>
+<text xml:space="preserve" text-anchor="middle" x="433.5" y="-211.97" font-family="sans-serif" font-size="12.00">Dispatch call</text>
+</g>
+<!-- admission&#45;&gt;dispatch -->
+<g id="edge1" class="edge">
+<title>admission:s&#45;&gt;dispatch:n</title>
+<path fill="none" stroke="black" d="M433.5,-283C433.5,-266 433.5,-259.16 433.5,-246.29"/>
+<polygon fill="black" stroke="black" points="437,-246.51 433.5,-236.51 430,-246.51 437,-246.51"/>
+<text xml:space="preserve" text-anchor="middle" x="442.12" y="-254.55" font-family="sans-serif" font-size="11.00">Yes</text>
+</g>
+<!-- deposit -->
+<g id="node4" class="node">
+<title>deposit</title>
+<polygon fill="none" stroke="black" points="101.5,-151 0,-117.5 101.5,-84 203,-117.5 101.5,-151"/>
+<text xml:space="preserve" text-anchor="middle" x="101.5" y="-118.85" font-family="sans-serif" font-size="12.00">Key unused</text>
+<text xml:space="preserve" text-anchor="middle" x="101.5" y="-106.1" font-family="sans-serif" font-size="12.00">and proof valid?</text>
+</g>
+<!-- dispatch&#45;&gt;deposit -->
+<g id="edge3" class="edge">
+<title>dispatch&#45;&gt;deposit</title>
+<path fill="none" stroke="black" d="M390.78,-203.45C333.46,-186.62 231.22,-156.6 164.91,-137.12"/>
+<polygon fill="black" stroke="black" points="166.21,-133.86 155.63,-134.4 164.24,-140.57 166.21,-133.86"/>
+<text xml:space="preserve" text-anchor="middle" x="325.38" y="-170.55" font-family="sans-serif" font-size="11.00">Deposit</text>
+</g>
+<!-- preregister -->
+<g id="node5" class="node">
+<title>preregister</title>
+<polygon fill="none" stroke="black" points="636.5,-151 486.25,-117.5 636.5,-84 786.75,-117.5 636.5,-151"/>
+<text xml:space="preserve" text-anchor="middle" x="636.5" y="-118.85" font-family="sans-serif" font-size="12.00">Key unused, commitment</text>
+<text xml:space="preserve" text-anchor="middle" x="636.5" y="-106.1" font-family="sans-serif" font-size="12.00">valid, and proof valid?</text>
+</g>
+<!-- dispatch&#45;&gt;preregister -->
+<g id="edge4" class="edge">
+<title>dispatch&#45;&gt;preregister</title>
+<path fill="none" stroke="black" d="M469.79,-198.57C500.31,-183.91 544.46,-162.71 579.66,-145.8"/>
+<polygon fill="black" stroke="black" points="580.94,-149.07 588.44,-141.58 577.91,-142.76 580.94,-149.07"/>
+<text xml:space="preserve" text-anchor="middle" x="555.54" y="-170.55" font-family="sans-serif" font-size="11.00">Preregister</text>
+</g>
+<!-- finalize -->
+<g id="node6" class="node">
+<title>finalize</title>
+<polygon fill="none" stroke="black" points="344.5,-151 225.75,-117.5 344.5,-84 463.25,-117.5 344.5,-151"/>
+<text xml:space="preserve" text-anchor="middle" x="344.5" y="-118.85" font-family="sans-serif" font-size="12.00">Stored commitment</text>
+<text xml:space="preserve" text-anchor="middle" x="344.5" y="-106.1" font-family="sans-serif" font-size="12.00">matches?</text>
+</g>
+<!-- dispatch&#45;&gt;finalize -->
+<g id="edge5" class="edge">
+<title>dispatch&#45;&gt;finalize</title>
+<path fill="none" stroke="black" d="M417.59,-198.57C406.03,-185.91 390.01,-168.35 375.91,-152.91"/>
+<polygon fill="black" stroke="black" points="378.66,-150.73 369.34,-145.71 373.49,-155.45 378.66,-150.73"/>
+<text xml:space="preserve" text-anchor="middle" x="417.96" y="-170.55" font-family="sans-serif" font-size="11.00">Finalize</text>
+</g>
+<!-- topup -->
+<g id="node7" class="node">
+<title>topup</title>
+<polygon fill="none" stroke="black" points="892.5,-135.5 809.86,-117.5 892.5,-99.5 975.14,-117.5 892.5,-135.5"/>
+<text xml:space="preserve" text-anchor="middle" x="892.5" y="-112.47" font-family="sans-serif" font-size="12.00">Key occupied?</text>
+</g>
+<!-- dispatch&#45;&gt;topup -->
+<g id="edge6" class="edge">
+<title>dispatch&#45;&gt;topup</title>
+<path fill="none" stroke="black" d="M476.4,-210.58C545.09,-201.41 683.73,-180.86 798.5,-151 816.87,-146.22 836.79,-139.55 853.55,-133.5"/>
+<polygon fill="black" stroke="black" points="854.46,-136.9 862.64,-130.16 852.04,-130.33 854.46,-136.9"/>
+<text xml:space="preserve" text-anchor="middle" x="735.95" y="-170.55" font-family="sans-serif" font-size="11.00">Top&#45;up</text>
+</g>
+<!-- apply_deposit -->
+<g id="node8" class="node">
+<title>apply_deposit</title>
+<path fill="none" stroke="black" d="M285,-36C285,-36 170,-36 170,-36 164,-36 158,-30 158,-24 158,-24 158,-12 158,-12 158,-6 164,0 170,0 170,0 285,0 285,0 291,0 297,-6 297,-12 297,-12 297,-24 297,-24 297,-30 291,-36 285,-36"/>
+<text xml:space="preserve" text-anchor="middle" x="227.5" y="-19.35" font-family="sans-serif" font-size="12.00">Mark key occupied</text>
+<text xml:space="preserve" text-anchor="middle" x="227.5" y="-6.6" font-family="sans-serif" font-size="12.00">Count and emit deposit</text>
+</g>
+<!-- deposit&#45;&gt;apply_deposit -->
+<g id="edge7" class="edge">
+<title>deposit&#45;&gt;apply_deposit</title>
+<path fill="none" stroke="black" d="M131.36,-93.39C150.84,-78.32 176.22,-58.68 196.01,-43.37"/>
+<polygon fill="black" stroke="black" points="197.98,-46.26 203.75,-37.38 193.7,-40.73 197.98,-46.26"/>
+<text xml:space="preserve" text-anchor="middle" x="188.12" y="-55.55" font-family="sans-serif" font-size="11.00">Yes</text>
+</g>
+<!-- reject_call -->
+<g id="node11" class="node">
+<title>reject_call</title>
+<path fill="none" stroke="black" d="M407.5,-36C407.5,-36 377.5,-36 377.5,-36 371.5,-36 365.5,-30 365.5,-24 365.5,-24 365.5,-12 365.5,-12 365.5,-6 371.5,0 377.5,0 377.5,0 407.5,0 407.5,0 413.5,0 419.5,-6 419.5,-12 419.5,-12 419.5,-24 419.5,-24 419.5,-30 413.5,-36 407.5,-36"/>
+<text xml:space="preserve" text-anchor="middle" x="392.5" y="-12.97" font-family="sans-serif" font-size="12.00">Revert</text>
+</g>
+<!-- deposit&#45;&gt;reject_call -->
+<g id="edge11" class="edge">
+<title>deposit&#45;&gt;reject_call</title>
+<path fill="none" stroke="black" d="M153.98,-100.92C173,-95.4 194.67,-89.26 214.5,-84 247.22,-75.32 256.5,-77.02 288.5,-66 311.1,-58.22 335.5,-47.33 354.98,-38"/>
+<polygon fill="black" stroke="black" points="356.44,-41.18 363.9,-33.66 353.37,-34.89 356.44,-41.18"/>
+<text xml:space="preserve" text-anchor="middle" x="324.86" y="-55.55" font-family="sans-serif" font-size="11.00">No</text>
+</g>
+<!-- reserve -->
+<g id="node9" class="node">
+<title>reserve</title>
+<path fill="none" stroke="black" d="M706.38,-36C706.38,-36 566.62,-36 566.62,-36 560.62,-36 554.62,-30 554.62,-24 554.62,-24 554.62,-12 554.62,-12 554.62,-6 560.62,0 566.62,0 566.62,0 706.38,0 706.38,0 712.38,0 718.38,-6 718.38,-12 718.38,-12 718.38,-24 718.38,-24 718.38,-30 712.38,-36 706.38,-36"/>
+<text xml:space="preserve" text-anchor="middle" x="636.5" y="-12.97" font-family="sans-serif" font-size="12.00">Store message commitment</text>
+</g>
+<!-- preregister&#45;&gt;reserve -->
+<g id="edge8" class="edge">
+<title>preregister&#45;&gt;reserve</title>
+<path fill="none" stroke="black" d="M636.5,-83.49C636.5,-71.89 636.5,-58.95 636.5,-47.73"/>
+<polygon fill="black" stroke="black" points="640,-47.88 636.5,-37.88 633,-47.88 640,-47.88"/>
+<text xml:space="preserve" text-anchor="middle" x="645.12" y="-55.55" font-family="sans-serif" font-size="11.00">Yes</text>
+</g>
+<!-- preregister&#45;&gt;reject_call -->
+<g id="edge12" class="edge">
+<title>preregister&#45;&gt;reject_call</title>
+<path fill="none" stroke="black" d="M583.56,-95.34C537.34,-76.87 471.4,-50.53 430.32,-34.11"/>
+<polygon fill="black" stroke="black" points="431.67,-30.88 421.08,-30.42 429.07,-37.38 431.67,-30.88"/>
+<text xml:space="preserve" text-anchor="middle" x="514.31" y="-55.55" font-family="sans-serif" font-size="11.00">No</text>
+</g>
+<!-- finalize&#45;&gt;apply_deposit -->
+<g id="edge9" class="edge">
+<title>finalize&#45;&gt;apply_deposit</title>
+<path fill="none" stroke="black" d="M307.75,-93.98C295.37,-85.76 281.79,-76.02 270.25,-66 262.83,-59.55 255.39,-51.9 248.85,-44.66"/>
+<polygon fill="black" stroke="black" points="251.87,-42.79 242.64,-37.59 246.61,-47.41 251.87,-42.79"/>
+<text xml:space="preserve" text-anchor="middle" x="278.88" y="-55.55" font-family="sans-serif" font-size="11.00">Yes</text>
+</g>
+<!-- finalize&#45;&gt;reject_call -->
+<g id="edge13" class="edge">
+<title>finalize&#45;&gt;reject_call</title>
+<path fill="none" stroke="black" d="M358.77,-87.51C365.16,-74.53 372.66,-59.3 378.96,-46.5"/>
+<polygon fill="black" stroke="black" points="381.98,-48.3 383.26,-37.78 375.7,-45.2 381.98,-48.3"/>
+<text xml:space="preserve" text-anchor="middle" x="381.34" y="-55.55" font-family="sans-serif" font-size="11.00">No</text>
+</g>
+<!-- apply_topup -->
+<g id="node10" class="node">
+<title>apply_topup</title>
+<path fill="none" stroke="black" d="M947.38,-36C947.38,-36 837.62,-36 837.62,-36 831.62,-36 825.62,-30 825.62,-24 825.62,-24 825.62,-12 825.62,-12 825.62,-6 831.62,0 837.62,0 837.62,0 947.38,0 947.38,0 953.38,0 959.38,-6 959.38,-12 959.38,-12 959.38,-24 959.38,-24 959.38,-30 953.38,-36 947.38,-36"/>
+<text xml:space="preserve" text-anchor="middle" x="892.5" y="-12.97" font-family="sans-serif" font-size="12.00">Count and emit top&#45;up</text>
+</g>
+<!-- topup&#45;&gt;apply_topup -->
+<g id="edge10" class="edge">
+<title>topup&#45;&gt;apply_topup</title>
+<path fill="none" stroke="black" d="M892.5,-99.07C892.5,-84.79 892.5,-64.29 892.5,-47.61"/>
+<polygon fill="black" stroke="black" points="896,-47.79 892.5,-37.79 889,-47.79 896,-47.79"/>
+<text xml:space="preserve" text-anchor="middle" x="901.12" y="-55.55" font-family="sans-serif" font-size="11.00">Yes</text>
+</g>
+<!-- topup&#45;&gt;reject_call -->
+<g id="edge14" class="edge">
+<title>topup&#45;&gt;reject_call</title>
+<path fill="none" stroke="black" d="M865.02,-105.09C846.53,-97.89 821.44,-89.03 798.5,-84 719.43,-66.66 697.26,-78.3 617.25,-66 551.24,-55.85 475.38,-38.86 430.82,-28.32"/>
+<polygon fill="black" stroke="black" points="431.67,-24.93 421.13,-26.01 430.05,-31.74 431.67,-24.93"/>
+<text xml:space="preserve" text-anchor="middle" x="624.38" y="-55.55" font-family="sans-serif" font-size="11.00">No</text>
+</g>
+</g>
+</svg>
