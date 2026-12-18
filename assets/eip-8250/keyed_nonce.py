@@ -7,11 +7,10 @@ from typing import Sequence
 current_dir = os_path.dirname(os_path.realpath(__file__))
 path.append(current_dir + '/../eip-8141')
 
-from ssz_signing import Root  # noqa: E402
 from ssz_types import BasicFrameTransactionPayload, FrameTxFees, Transaction, TransactionPayload  # noqa: E402
 from vectors import (  # noqa: E402
     BLOB_VERSIONED_HASH, EMPTY_PROOF, EXPLICIT_PROOF, SENDER_ADDRESS, SIGHASH_PROOF,
-    make_partial, make_vector, proof_frame, sender_frame, to_hex, verify_frame, write_vectors,
+    make_partial, make_vector, proof_frame, sender_frame, verify_frame, word, write_vectors,
 )
 
 VECTORS_PATH = os_path.join(current_dir, 'transaction-hash-vectors.json')
@@ -23,10 +22,6 @@ CPSB = 1530
 KEYED_NONCE_FIRST_USE_STATE_GAS = STATE_BYTES_PER_STORAGE_SET * CPSB
 MAX_NONCE_SEQ = 2**64 - 1
 MAX_NONCE_KEYS = 16
-
-
-def nonce_keys_hash(tx: Transaction) -> Root:
-    return Root(tx.payload.data().nonce_keys.hash_tree_root())
 
 
 def validate_nonce_fields(tx: Transaction):
@@ -51,8 +46,8 @@ SCENARIOS = {
     'mixed': MIXED,
     'different-keys': {**MIXED, 'nonce_keys': [127, 2**256 - 1]},
     'single-use': {**MIXED, 'nonce_seq': MAX_NONCE_SEQ},
-    'replace-sighash-proof': {**MIXED, 'proofs': [(1, 0, bytes.fromhex('0002')), EXPLICIT_PROOF]},
-    'replace-explicit-proof': {**MIXED, 'proofs': [SIGHASH_PROOF, (2, 3, bytes.fromhex('0001'))]},
+    'replace-sighash-proof': {**MIXED, 'proofs': [(word(1), bytes(32), bytes.fromhex('0002')), EXPLICIT_PROOF]},
+    'replace-explicit-proof': {**MIXED, 'proofs': [SIGHASH_PROOF, (word(2), word(3), bytes.fromhex('0001'))]},
 }
 
 
@@ -82,7 +77,6 @@ def build_vectors() -> list:
     for name, scenario in SCENARIOS.items():
         tx = frame_transaction(**scenario)
         vector = make_vector(name, tx)
-        vector['nonceKeysHash'] = to_hex(nonce_keys_hash(tx))
         if name == 'mixed':
             vector['partial'] = make_partial(tx)
         vectors.append(vector)

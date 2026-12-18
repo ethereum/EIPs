@@ -96,7 +96,7 @@ def call_frame(mode: int, target: bytes, execution: int, state: int = 0, value: 
 
 def example_transaction(extra_frames: Sequence[Frame] = ()) -> Transaction:
     signature = bytes(65)
-    claim = SENDER_ADDRESS.rjust(32, b'\x00') + bytes(32)
+    claim = bytes([32, 32]) + SENDER_ADDRESS.rjust(32, b'\x00') + bytes(32)
     frames = [
         call_frame(PROOF, SECP256K1_VERIFIER_ADDRESS, 3_100, data=claim + len(signature).to_bytes(4, 'big')),
         call_frame(VERIFY, ExecutionAddress(), 50_000),
@@ -117,14 +117,12 @@ def example_transaction(extra_frames: Sequence[Frame] = ()) -> Transaction:
     )
 
 
-def print_additional(title: str, extra_frames: Sequence[Frame], extra_frame_names: Sequence[str], width: int):
+def print_additional(title: str, extra_frames: Sequence[Frame]):
     tx = example_transaction(extra_frames)
-    rows = {
-        label: size for label, size in rows_of(tx, BASIC_FRAME_NAMES + list(extra_frame_names)).items()
-        if label.partition(':')[0] in extra_frame_names
-    }
-    assert sum(rows.values()) == len(tx.encode_bytes()) - len(example_transaction().encode_bytes())
-    print_table(title, rows, 'Total additional', width)
+    sizes = [OFFSET_SIZE + len(frame.encode_bytes()) for frame in extra_frames]
+    assert sum(sizes) == len(tx.encode_bytes()) - len(example_transaction().encode_bytes())
+    print(f'**{title}:** frames of {", ".join(map(str, sizes))} bytes, for a total of {1 + len(tx.encode_bytes())}')
+    print()
 
 
 if __name__ == '__main__':
@@ -135,18 +133,14 @@ if __name__ == '__main__':
         33,
     )
     print_additional(
-        'First transaction from an account (add deployment frame)',
+        'Adding a deployment frame',
         [call_frame(DEFAULT, DEPLOYER_ADDRESS, 200_000, state=200_000, data=bytes(100))],
-        ['Deployment frame'],
-        26,
     )
     print_additional(
-        'Trustless pay-with-ERC-20 sponsor (add these frames)',
+        'Adding a sponsor instead',
         [
             call_frame(VERIFY, SPONSOR_ADDRESS, 100_000),
             call_frame(SENDER, TOKEN_ADDRESS, 100_000, data=bytes(68)),
             call_frame(DEFAULT, SPONSOR_ADDRESS, 100_000),
         ],
-        ['Sponsor validation frame', 'Send to sponsor frame', 'Sponsor post op frame'],
-        36,
     )

@@ -1,11 +1,12 @@
 """EIP-7979's instructions, validated, and the 64-bit instructions,
 alone and together, by every way of running the code that is here.
 
-Baselines (rows of real interpreters, on today's code; each is the
-status quo of its table when present, and the ratios are taken to it):
-  evmone      evmone's Baseline interpreter, in the qemu tables
-  evmone/adv  evmone's Advanced interpreter, the same
-              (RV_EVMONE names the binary evmone-setup.sh builds)
+Baselines (rows of real interpreters, on today's code; evmone is the
+status quo of each table when present, and the ratios are taken to it):
+  evmone      evmone's Baseline interpreter, in both tables
+              (RV_EVMONE names the binary evmone-setup.sh builds for
+              qemu, RV_EVMONE_ZISK the object it builds for Zisk)
+  evmone/adv  evmone's Advanced interpreter, in the qemu tables
   ethrex      ethrex's interpreter, in the Zisk tables
               (RV_ETHREX names the guest ethrex-setup.sh builds)
 
@@ -204,6 +205,7 @@ ZISKEMU = os.environ.get("RV_ZISKEMU",
 LLVM = os.environ.get("RV_LLVM", "/tmp/rv/usr/lib/llvm-15/bin")
 HAVE_LLVM = os.path.exists(os.path.join(LLVM, "llc"))
 EVMONE = os.environ.get("RV_EVMONE")      # evmone-run (evmone-setup.sh)
+EVMONE_ZISK = os.environ.get("RV_EVMONE_ZISK")    # evmone-zisk.o (the same)
 EVMONE_ROWS = [("evmone", "baseline"), ("evmone/adv", "advanced")]
 EVM_GAS = 10_000_000_000
 LLC_FLAGS = ("-O2 -mtriple=riscv64-unknown-linux-gnu -mattr=+m,+a,+f,+d,+c"
@@ -579,6 +581,41 @@ def measure_evmone(name, src, calldata, want):
     return counts
 
 
+_evmone_zisk_startup = []
+
+
+def evmone_zisk(tag, code, calldata):
+    """One run of code in evmone's Baseline interpreter in Zisk: the
+    interpreter (evmone-zisk.o) linked with the code, as every other
+    Zisk binary here is.  Returns the run's Zisk cost, the gas used and
+    the output."""
+    pd = os.path.join(BUILD, f"{tag}_z_pd.c")
+    with open(pd, "w") as f:
+        f.write(prog_data(code, calldata))
+    out = os.path.join(BUILD, tag + "_z")
+    r = sh(GCC + CFLAGS + ZFLAGS + ["-T", os.path.join(HERE, "zisk.ld"),
+                                    "-o", out, pd, EVMONE_ZISK])
+    assert r.returncode == 0, f"{tag}: {r.stderr}"
+    f = run_zisk(out).split()
+    assert f[:2] == ["status", "0"], f"{tag}: {f}"
+    return count_zisk(out), int(f[3]), f[5] if len(f) > 5 else ""
+
+
+def measure_evmone_zisk(name, src, calldata, want):
+    """The evmone row of the Zisk table for one kernel: the code and
+    the checks of its row in the qemu table, the cost Zisk's, less that
+    of a run whose code is STOP."""
+    code = compile_yul(src, "legacy")
+    _, _, gas = execute(code, calldata, gas_limit=EVM_GAS)
+    if not _evmone_zisk_startup:
+        _evmone_zisk_startup.append(evmone_zisk("evmone_stop", b"\x00", b"")[0])
+    cost, used, out = evmone_zisk(name.replace(" ", "_") + "_evmone",
+                                  code, calldata)
+    assert out == want, f"{name} [evmone]: {out}"
+    assert used == gas, f"{name} [evmone]: gas {used}, not {gas}"
+    return cost - _evmone_zisk_startup[0]
+
+
 def measure_ethrex(name, src, n, want):
     """The ethrex row for one kernel: its Zisk cost, less that of a
     frame whose code is STOP."""
@@ -770,8 +807,11 @@ def measure_zisk(which=None):
         exp64 = word(oracle(n, MASK64)).hex()
         want = {c: exp64 if c.endswith("/64") else exp256
                 for c in CELL_ORDER}
-        counts = ({"ethrex": measure_ethrex(name, src, n, exp256)}
-                  if ethrex.ETHREX else {})
+        counts = {}
+        if EVMONE_ZISK:
+            counts["evmone"] = measure_evmone_zisk(name, src, calldata, exp256)
+        if ethrex.ETHREX:
+            counts["ethrex"] = measure_ethrex(name, src, n, exp256)
         for cell in CELL_ORDER:
             got = run_zisk(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got!r}"

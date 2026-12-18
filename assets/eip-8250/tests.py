@@ -3,10 +3,10 @@ import json
 # `keyed_nonce` puts the assets of EIP-8141 on the path.
 from keyed_nonce import (
     KEYED_NONCE_FIRST_USE_STATE_GAS, MAX_NONCE_KEYS, MAX_NONCE_SEQ, SCENARIOS, VECTORS_PATH,
-    build_vectors, current_dir, frame_transaction, nonce_keys_hash, validate_nonce_fields,
+    build_vectors, current_dir, frame_transaction, validate_nonce_fields,
 )
 from ssz_types import FRAME_TX_TYPE, Transaction
-from tx_hashes import compute_sig_hash, compute_tx_hash, validate_ssz_form
+from tx_hashes import compute_sig_hash, compute_sig_hash_40, compute_tx_hash, validate_ssz_form
 from vectors import to_hex
 
 
@@ -34,8 +34,8 @@ def test_vectors():
         assert [to_hex(proof.hash_tree_root()) for proof in tx.proofs] == vector['proofRoots']
 
         assert to_hex(compute_sig_hash(tx)) == vector['sigHash']
+        assert to_hex(compute_sig_hash_40(tx)) == vector['wideSigHash']
         assert to_hex(compute_tx_hash(tx)) == vector['txHash']
-        assert to_hex(nonce_keys_hash(tx)) == vector['nonceKeysHash']
 
     by_name = {vector['name']: vector for vector in vectors}
 
@@ -48,21 +48,18 @@ def test_vectors():
     for name in ('different-keys', 'single-use'):
         assert by_name[name]['sigHash'] != by_name['mixed']['sigHash']
         assert by_name[name]['proofsRoot'] == by_name['mixed']['proofsRoot']
-    assert by_name['different-keys']['nonceKeysHash'] != by_name['mixed']['nonceKeysHash']
-    assert by_name['single-use']['nonceKeysHash'] == by_name['mixed']['nonceKeysHash']
     assert frame_transaction(**SCENARIOS['single-use']).payload.data().nonce == MAX_NONCE_SEQ
 
     for name in ('replace-sighash-proof', 'replace-explicit-proof'):
         assert by_name[name]['sigHash'] == by_name['mixed']['sigHash']
         assert by_name[name]['txHash'] != by_name['mixed']['txHash']
-        assert by_name[name]['nonceKeysHash'] == by_name['mixed']['nonceKeysHash']
 
     mixed = frame_transaction(**SCENARIOS['mixed'])
     for name, sighash in (('replace-sighash-proof', True), ('replace-explicit-proof', False)):
         tx = frame_transaction(**SCENARIOS[name])
         frames = tx.payload.data().frames
         replaced = [i for i, proof in enumerate(tx.proofs) if proof != mixed.proofs[i]]
-        assert [frames[i].data().data[32:64] == bytes(32) for i in replaced] == [sighash]
+        assert [frames[i].data().data[34:66] == bytes(32) for i in replaced] == [sighash]
 
 
 def test_nonce_fields():

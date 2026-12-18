@@ -1,25 +1,24 @@
 // SPDX-License-Identifier: CC0-1.0
-pragma solidity ^0.8.24;
+pragma solidity 0.8.30;
 
 /// @notice Canonical paymaster for EIP-8141 frame transactions.
 /// @dev A `pay` frame that targets an instance carries no data. The paymaster approves payment only if the
-///      transaction proves the claim `(SECP256K1_VERIFIER, owner, compute_sig_hash(tx))`, i.e. the owner's
+///      transaction proves the claim `0x2020 || leftpad32(owner) || compute_sig_hash(tx)` under SECP256K1_VERIFIER, i.e. the owner's
 ///      secp256k1 signature over the canonical signature hash. The protocol verifies every claim before any
 ///      other frame executes, so the paymaster only tests for the claim and approves payment.
-///      Solidity cannot emit `TXPARAM`, `HASCLAIM`, or `APPROVE`, so that pay path runs in `CanonicalPaymasterPay.yul`,
+///      Solidity cannot emit `HASCLAIM` or `APPROVE`, so that pay path runs in `CanonicalPaymasterPay.yul`,
 ///      which this contract delegatecalls; `APPROVE` under `DELEGATECALL` approves this contract as payer.
 ///      Ether leaves an instance only as payment for a transaction, or through a withdrawal that the owner
 ///      requests and, after `WITHDRAWAL_DELAY`, executes.
 contract CanonicalPaymaster {
     uint256 public constant WITHDRAWAL_DELAY = 12 hours;
 
-    // Immutables are part of the runtime code. Canonical instances share the pay helper's fixed address
-    // and the network's SECP256K1_VERIFIER address, so nodes recognize them by runtime code match.
+    // The helper address may vary. Every embedded verifier must be SECP256K1_VERIFIER.
     address public immutable payHelper;
     address public immutable secp256k1Verifier;
 
     // Stored in contract storage instead of immutable so the deployed runtime code
-    // is identical across all instances and can be recognized canonically by code match.
+    // is independent of the owner and can be recognized canonically by code match.
     // This is the authorized secp256k1 signer address, not a generic contract-signature authority.
     address public owner;
 

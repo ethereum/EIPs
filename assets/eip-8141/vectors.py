@@ -2,15 +2,13 @@ import json
 from os import path as os_path
 from typing import Any, Sequence
 
-from remerkleable.tree import Hasher
-
-from ssz_signing import SSZ_SIGNING_PREFIXES, Domain, SigningData
+from ssz_signing import SHAKE256_320_SSZ_SIGNING_PREFIX, Domain, SigningData
 from ssz_types import (
     FRAME_TX_TYPE, PROOF, SENDER, VERIFY,
     BasicFrame, BasicFrameTransactionPayload, ExecutionAddress, Frame, FrameGasAmounts, FrameTxFees,
     Transaction, TransactionPayload,
 )
-from tx_hashes import DOMAIN_FRAME_TX, compute_sig_hash, compute_tx_hash
+from tx_hashes import DOMAIN_FRAME_TX, compute_sig_hash, compute_sig_hash_40, compute_tx_hash
 
 VECTORS_PATH = os_path.join(os_path.dirname(os_path.realpath(__file__)), 'transaction-hash-vectors.json')
 
@@ -20,14 +18,14 @@ RECIPIENT_ADDRESS = bytes.fromhex('33' * 20)
 BLOB_VERSIONED_HASH = bytes.fromhex('010657f37554c781402a22917dee2f75def7ab966d7b770905398eba3c444014')
 
 
-def proof_frame(key: int, msg: int, proof: bytes) -> Frame:
+def proof_frame(key: bytes, msg: bytes, proof: bytes) -> Frame:
     return Frame(selector=0x01, data=BasicFrame(
         mode=PROOF,
         flags=0,
         target=VERIFIER_ADDRESS,
         limits=FrameGasAmounts(execution=8_000, state=0),
         value=0,
-        data=key.to_bytes(32, 'big') + msg.to_bytes(32, 'big') + len(proof).to_bytes(4, 'big'),
+        data=bytes([len(key), len(msg)]) + key + msg + len(proof).to_bytes(4, 'big'),
     ))
 
 
@@ -53,10 +51,16 @@ def sender_frame() -> Frame:
     ))
 
 
+def word(value: int) -> bytes:
+    return value.to_bytes(32, 'big')
+
+
 # Each proof is `(key, msg, proof)`.
-EMPTY_PROOF = (1, 0, b'')
-SIGHASH_PROOF = (1, 0, bytes.fromhex('0001'))
-EXPLICIT_PROOF = (2, 3, bytes.fromhex('0002'))
+EMPTY_PROOF = (word(1), bytes(32), b'')
+SIGHASH_PROOF = (word(1), bytes(32), bytes.fromhex('0001'))
+EXPLICIT_PROOF = (word(2), word(3), bytes.fromhex('0002'))
+
+KEY_32 = bytes(range(0x01, 0x21))
 
 MIXED = dict(proofs=[SIGHASH_PROOF, EXPLICIT_PROOF], blob_versioned_hashes=[BLOB_VERSIONED_HASH])
 
@@ -64,8 +68,14 @@ SCENARIOS = {
     'no-proofs': dict(proofs=[]),
     'empty-proof': dict(proofs=[EMPTY_PROOF]),
     'mixed': MIXED,
-    'replace-sighash-proof': {**MIXED, 'proofs': [(1, 0, bytes.fromhex('0002')), EXPLICIT_PROOF]},
-    'replace-explicit-proof': {**MIXED, 'proofs': [SIGHASH_PROOF, (2, 3, bytes.fromhex('0001'))]},
+    'replace-sighash-proof': {**MIXED, 'proofs': [(word(1), bytes(32), bytes.fromhex('0002')), EXPLICIT_PROOF]},
+    'replace-explicit-proof': {**MIXED, 'proofs': [SIGHASH_PROOF, (word(2), word(3), bytes.fromhex('0001'))]},
+    'variable-sighash': dict(proofs=[(bytes(32) + b'\x01' * 8, bytes(32), b'')]),
+    'variable-32-40': dict(proofs=[(KEY_32, bytes(range(0x21, 0x49)), bytes.fromhex('00fe'))]),
+    'variable-40-32': dict(proofs=[(bytes(range(0x01, 0x29)), bytes(range(0x29, 0x49)), bytes.fromhex('00fe'))]),
+    'wide-40': dict(proofs=[(KEY_32, bytes(40), b'')]),
+    'literal-40': dict(proofs=[(KEY_32, bytes(39) + b'\x01', b'')]),
+    'literal-41': dict(proofs=[(KEY_32, bytes(41), b'')]),
 }
 
 
@@ -94,6 +104,7 @@ def make_vector(name: str, tx: Any) -> dict:
         'rawTransaction': to_hex(bytes([FRAME_TX_TYPE]) + tx.encode_bytes()),
         'payloadRoot': to_hex(tx.payload.hash_tree_root()),
         'sigHash': to_hex(compute_sig_hash(tx)),
+        'wideSigHash': to_hex(compute_sig_hash_40(tx)),
         'proofRoots': [to_hex(proof.hash_tree_root()) for proof in tx.proofs],
         'proofsRoot': to_hex(tx.proofs.hash_tree_root()),
         'txRoot': to_hex(tx.hash_tree_root()),
@@ -102,9 +113,9 @@ def make_vector(name: str, tx: Any) -> dict:
 
 
 def make_partial(tx: Any) -> dict:
-    signing_data = SigningData(object_root=tx.payload.hash_tree_root(), domain=Domain(DOMAIN_FRAME_TX + b'\x00' * 28))
+    signing_data = SigningData(object_root=tx.payload.hash_tree_root(), domain=Domain(DOMAIN_FRAME_TX + b'\x00' * 36))
     return {
-        'signingPreimage': to_hex(SSZ_SIGNING_PREFIXES[Hasher.sha256] + signing_data.encode_bytes()),
+        'signingPreimage': to_hex(SHAKE256_320_SSZ_SIGNING_PREFIX + signing_data.encode_bytes()),
         'proofInputs': [
             {'root': to_hex(tx.proofs[0].hash_tree_root())},
             *({'proof': to_hex(proof)} for proof in list(tx.proofs)[1:]),

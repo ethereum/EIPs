@@ -2,6 +2,7 @@
 # Build evmone for RISC-V, for the two evmone rows of README.md.
 #
 #   sh evmone-setup.sh [DIR]     then   RV_EVMONE=DIR/evmone-run python3 harness.py measure
+#                                and    RV_EVMONE_ZISK=DIR/evmone-zisk.o python3 harness.py zisk
 #
 # evmone is the interpreter the tables take as the status quo: its Baseline
 # interpreter, and its Advanced one.  This fetches evmone v0.26.0 and intx
@@ -39,3 +40,19 @@ done
 $ZIG c++ $FLAGS -c "$HERE/evmone_run.cpp" -o obj/evmone_run.o
 $ZIG c++ -target riscv64-linux-musl -O2 -static obj/*.o -o evmone-run
 echo "built $DIR/evmone-run; set RV_EVMONE=$DIR/evmone-run"
+
+# The same interpreter for the Zisk table.  Zisk runs bare RV64IMA, with no
+# operating system: so the same sources and flags, without the compressed
+# and floating-point instructions, and evmone_zisk.cpp in place of the
+# driver and the C library.  tracing.cpp, which needs iostreams, is left
+# out.  The result is one object, which harness.py links with each kernel.
+ZFLAGS="$FLAGS -mcpu=generic_rv64+m+a -mabi=lp64 -mcmodel=medium -fno-pic
+        -fno-exceptions -fno-rtti"
+mkdir -p zobj
+for src in evmone/lib/evmone/*.cpp evmone/lib/evmone_precompiles/keccak.cpp; do
+    case $src in */cpu_check.cpp|*/tracing.cpp) continue ;; esac
+    $ZIG c++ $ZFLAGS -c "$src" -o "zobj/$(basename "$src" .cpp).o"
+done
+$ZIG c++ $ZFLAGS -fno-builtin -c "$HERE/evmone_zisk.cpp" -o zobj/evmone_zisk.o
+$ZIG ld.lld -r zobj/*.o -o evmone-zisk.o
+echo "built $DIR/evmone-zisk.o; set RV_EVMONE_ZISK=$DIR/evmone-zisk.o"
