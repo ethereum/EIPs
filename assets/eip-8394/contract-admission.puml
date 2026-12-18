@@ -1,29 +1,44 @@
 @startuml
 skinparam monochrome true
 start
-:Check calldata, inhibitor, payment, and path cap;
+:Check calldata and inhibitor;
+:Check payment and cap for funding calls;
 if (Admission checks pass?) then (yes)
+  switch (Call)
+  case (Deposit)
+    if (Key unused and proof valid?) then (yes)
+      :Mark key occupied;
+      :Count and emit deposit;
+    else (no)
+      :Revert;
+      stop
+    endif
+  case (Preregister)
+    if (Key unused, commitment valid, and proof valid?) then (yes)
+      :Store message commitment;
+    else (no)
+      :Revert;
+      stop
+    endif
+  case (Finalize)
+    if (Stored commitment matches?) then (yes)
+      :Mark key occupied;
+      :Count and emit deposit;
+    else (no)
+      :Revert;
+      stop
+    endif
+  case (Top-up)
+    if (Key occupied?) then (yes)
+      :Count and emit top-up;
+    else (no)
+      :Revert;
+      stop
+    endif
+  endswitch
 else (no)
   :Revert;
   stop
-endif
-if (Deposit or top-up?) then (deposit)
-  if (Key unused and signature valid?) then (yes)
-    :Mark public key occupied;
-    :Increment deposit counter;
-    :Emit deposit log;
-  else (no)
-    :Revert;
-    stop
-  endif
-else (top-up)
-  if (Key occupied?) then (yes)
-    :Increment top-up counter;
-    :Emit top-up log;
-  else (no)
-    :Revert;
-    stop
-  endif
 endif
 stop
 @enduml

@@ -1,14 +1,18 @@
 @startuml
 skinparam monochrome true
 hide footbox
-participant Funder
+participant "Operator or funder" as Funder
 participant "Deposit contract" as Dep
 participant "Execution layer" as EL
 participant "Consensus layer" as CL
-alt Deposit
- Funder -> Dep: Signed settings and principal
- Dep -> Dep: Check unused key, proof, payment and deposit cap
- Dep -> Dep: Record key and increment deposit count
+opt Preregister before funding
+ Funder -> Dep: Signed settings and proof
+ Dep -> Dep: Verify proof and store commitment
+end
+alt Direct deposit or finalization
+ Funder -> Dep: Deposit record and principal\nProof for direct deposit only
+ Dep -> Dep: Verify proof or compare commitment
+ Dep -> Dep: Mark key occupied and increment deposit count
  Dep --> EL: Deposit log
 else Top-up
  Funder -> Dep: Public key and principal
@@ -17,5 +21,5 @@ else Top-up
  Dep --> EL: Top-up log
 end
 EL -> CL: Two request lists derived from transaction logs
-CL -> CL: Process deposits before top-ups
+CL -> CL: Enqueue deposits before top-ups
 @enduml
