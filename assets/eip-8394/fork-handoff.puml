@@ -1,0 +1,21 @@
+@startuml
+skinparam monochrome true
+hide footbox
+participant "Execution layer" as EL
+participant "EIP-8483 contract" as Reg
+participant "EIP-8394 contract" as Dep
+participant "Consensus layer" as CL
+group H* through Izar's parent block
+ EL -> Reg: Drain validator registration requests
+ Reg --> EL: Registration records
+ EL -> Dep: Record forwarded public keys
+ EL -> CL: Forward registrations
+ note right of Dep: Funding and preregistration stay inhibited
+end
+group Izar block
+ note over EL,Reg: EIP-8483 validator forwarding stops
+ note over EL,CL: Stop forwarding and reject EIP-6110 deposit requests
+ EL -> Dep: End-of-block call clears inhibitor
+end
+note over EL,Dep: Funding and preregistration open in the next block
+@enduml

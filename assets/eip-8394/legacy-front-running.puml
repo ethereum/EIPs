@@ -1,0 +1,17 @@
+@startuml
+skinparam monochrome true
+hide footbox
+participant "Staking pool" as Pool
+participant "Validator operator" as Operator
+participant "Legacy deposit contract" as EL
+participant "Consensus layer" as CL
+Operator -> Pool: Send signed deposit data\n(pubkey, pool_credential)
+Pool -> Pool: Prepare the funded deposit
+Operator -> EL: Deposit first with a new signature\n(pubkey, operator_credential)
+EL -> CL: Forward operator's deposit\n(pubkey, operator_credential)
+CL -> CL: Register (pubkey, operator_credential)
+Pool -> EL: Submit the funded deposit\n(pubkey, pool_credential)
+EL -> CL: Forward pool's deposit\n(pubkey, pool_credential)
+CL -> CL: Credit stake to existing validator
+note right of CL: Operator credentials still control withdrawals
+@enduml
