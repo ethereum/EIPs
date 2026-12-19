@@ -13,7 +13,6 @@ SENDER = 2
 PROOF = 3
 
 ExecutionAddress = ByteVector(hash=Hasher.shake256_320)[20]
-Hash32 = Bytes32(hash=Hasher.shake256_320)
 VersionedHash = Bytes32(hash=Hasher.shake256_320)
 
 
@@ -52,14 +51,14 @@ class BasicFrameTransactionPayload(ProgressiveContainer(active_fields=[1] * 7, h
     blob_versioned_hashes: ProgressiveList(hash=Hasher.shake256_320)[VersionedHash]
 
 
-class TransactionPayload(CompatibleUnion({
+class FrameTransactionPayload(CompatibleUnion({
     0x01: BasicFrameTransactionPayload,
 }, hash=Hasher.shake256_320)):
     pass
 
 
 class Transaction(Container(hash=Hasher.shake256_320)):
-    payload: TransactionPayload
+    payload: FrameTransactionPayload
     proofs: ProgressiveList(hash=Hasher.shake256_320)[ProgressiveByteList(hash=Hasher.shake256_320)]
 
 

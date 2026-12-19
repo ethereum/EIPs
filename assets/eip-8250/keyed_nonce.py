@@ -2,12 +2,12 @@ from os import path as os_path
 from sys import path
 from typing import Sequence
 
-# Import the types and vector helpers of EIP-8141
+# Import the hashes and vector helpers of EIP-8141
 
 current_dir = os_path.dirname(os_path.realpath(__file__))
 path.append(current_dir + '/../eip-8141')
 
-from ssz_types import BasicFrameTransactionPayload, FrameTxFees, Transaction, TransactionPayload  # noqa: E402
+from frame_tx_hashes import FrameTx, FrameTxFees  # noqa: E402
 from vectors import (  # noqa: E402
     BLOB_VERSIONED_HASH, EMPTY_PROOF, EXPLICIT_PROOF, SENDER_ADDRESS, SIGHASH_PROOF,
     make_partial, make_vector, proof_frame, sender_frame, verify_frame, word, write_vectors,
@@ -24,13 +24,10 @@ MAX_NONCE_SEQ = 2**64 - 1
 MAX_NONCE_KEYS = 16
 
 
-def validate_nonce_fields(tx: Transaction):
-    payload = tx.payload.data()
-    nonce_keys = list(payload.nonce_keys)
-    nonce_seq = payload.nonce
-    assert len(nonce_keys) <= MAX_NONCE_KEYS
-    assert nonce_keys != [] or nonce_seq != MAX_NONCE_SEQ
-    assert all(a < b for a, b in zip(nonce_keys, nonce_keys[1:]))
+def validate_nonce_fields(tx: FrameTx):
+    assert len(tx.nonce_keys) <= MAX_NONCE_KEYS
+    assert tx.nonce_keys != [] or tx.nonce != MAX_NONCE_SEQ
+    assert all(a < b for a, b in zip(tx.nonce_keys, tx.nonce_keys[1:]))
 
 
 MIXED = dict(
@@ -56,19 +53,16 @@ def frame_transaction(
     blob_versioned_hashes: Sequence[bytes] = (),
     nonce_keys: Sequence[int] = (),
     nonce_seq: int = 7,
-) -> Transaction:
+) -> FrameTx:
     validation_frame = verify_frame(state_gas=200_000) if len(nonce_keys) > 0 else verify_frame()
-    return Transaction(
-        payload=TransactionPayload(selector=0x01, data=BasicFrameTransactionPayload(
-            chain_id=1,
-            nonce_keys=list(nonce_keys),
-            nonce=nonce_seq,
-            sender=SENDER_ADDRESS,
-            frames=[proof_frame(*proof) for proof in proofs] + [validation_frame, sender_frame()],
-            fees=FrameTxFees(max_fee=10**18, max_priority_fee_per_gas=10**9),
-            blob_versioned_hashes=list(blob_versioned_hashes),
-        )),
-        proofs=[proof for _, _, proof in proofs],
+    return FrameTx(
+        chain_id=1,
+        nonce_keys=list(nonce_keys),
+        nonce=nonce_seq,
+        sender=SENDER_ADDRESS,
+        frames=[proof_frame(*proof) for proof in proofs] + [validation_frame, sender_frame()],
+        fees=FrameTxFees(max_fee=10**18, max_priority_fee_per_gas=10**9),
+        blob_versioned_hashes=list(blob_versioned_hashes),
     )
 
 
