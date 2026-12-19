@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/siriusthemaster/7702-receive/vectors/eip-7851/schema.json",
+  "title": "EIP-7851 SETSELFDELEGATE test vectors",
+  "type": "object",
+  "required": [
+    "eip",
+    "specSource",
+    "version",
+    "model",
+    "note",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eip": {
+      "const": 7851
+    },
+    "specSource": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer"
+    },
+    "model": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "cases": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/case"
+      }
+    }
+  },
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "pattern": "^0x([0-9a-f]{2})*$"
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{40}$"
+    },
+    "op": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "delegate"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "setSelfDelegate"
+            },
+            "delegate": {
+              "$ref": "#/$defs/address"
+            },
+            "static": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op",
+            "reverts",
+            "body"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "frame"
+            },
+            "reverts": {
+              "type": "boolean"
+            },
+            "body": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/op"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "attempt": {
+      "type": "object",
+      "required": [
+        "delegate",
+        "result",
+        "gas"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "delegate": {
+          "$ref": "#/$defs/address"
+        },
+        "result": {
+          "enum": [
+            "recorded",
+            "halt"
+          ]
+        },
+        "haltReason": {
+          "enum": [
+            "staticContext",
+            "notDelegationIndicator",
+            "zeroDelegate"
+          ]
+        },
+        "gas": {
+          "enum": [
+            100,
+            9100
+          ]
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "required": [
+        "group",
+        "description",
+        "spec",
+        "pre",
+        "tx",
+        "expected"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "enum": [
+            "basic",
+            "atomic",
+            "case3",
+            "case4",
+            "case5"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "spec": {
+          "type": "string"
+        },
+        "pre": {
+          "type": "object",
+          "required": [
+            "code"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/hex"
+            }
+          }
+        },
+        "tx": {
+          "type": "object",
+          "required": [
+            "rootReverts",
+            "body"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "rootReverts": {
+              "type": "boolean"
+            },
+            "body": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/op"
+              }
+            }
+          }
+        },
+        "expected": {
+          "type": "object",
+          "required": [
+            "topLevel",
+            "written",
+            "finalCode",
+            "observedCodeDuringTx",
+            "attempts",
+            "ecdsaDisabled",
+            "totalGas"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "topLevel": {
+              "enum": [
+                "success",
+                "revert",
+                "halt"
+              ]
+            },
+            "written": {
+              "type": "boolean"
+            },
+            "finalCode": {
+              "$ref": "#/$defs/hex"
+            },
+            "observedCodeDuringTx": {
+              "$ref": "#/$defs/hex"
+            },
+            "attempts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/attempt"
+              }
+            },
+            "ecdsaDisabled": {
+              "type": "boolean"
+            },
+            "totalGas": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    }
+  }
+}

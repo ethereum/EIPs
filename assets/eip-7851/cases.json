@@ -1,0 +1,647 @@
+{
+  "cases": {
+    "c1_basic_ef0100_to_ef0101": {
+      "description": "ECDSA-enabled delegation records ef0101||D1 in a sub-frame, top-level succeeds, write happens.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "success",
+        "totalGas": 9100,
+        "written": true
+      },
+      "group": "basic",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "Pending delegation indicators are written when a top-level frame ends without reverting and without an exceptional halt.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c2_topLevelRevert_keepsInitial": {
+      "description": "Sweep frame records ef0101||D1, top-level frame reverts: nothing written, initial ef0100||D0 kept.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": false,
+        "finalCode": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "revert",
+        "totalGas": 9100,
+        "written": false
+      },
+      "group": "atomic",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "If the top-level call reverts, the sweep and pending update both roll back, and the account retains the initial 0xef0100 delegation.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          }
+        ],
+        "rootReverts": true
+      }
+    },
+    "c3a_siblingFrameRevert_keepsEarlierPending": {
+      "description": "Frame A records D1 and exits; sibling frame B records D2 inside a child frame and then reverts; top-level succeeds: D1 is written.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          },
+          {
+            "delegate": "0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+            "gas": 9100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "success",
+        "totalGas": 18200,
+        "written": true
+      },
+      "group": "case3",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "Pending delegation indicators follow normal EVM revert semantics: if a call frame reverts or halts exceptionally, each account has again the pending delegation indicator, if any, that it had when the frame was entered.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          },
+          {
+            "body": [
+              {
+                "body": [
+                  {
+                    "delegate": "0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                    "op": "setSelfDelegate"
+                  }
+                ],
+                "op": "frame",
+                "reverts": false
+              }
+            ],
+            "op": "frame",
+            "reverts": true
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c3b_intermediateRevert_discardsInnerPending": {
+      "description": "No earlier pending. Mid frame calls inner frame which records D1; mid then reverts; top-level succeeds: nothing written.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": false,
+        "finalCode": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "success",
+        "totalGas": 9100,
+        "written": false
+      },
+      "group": "case3",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "Pending delegation indicators follow normal EVM revert semantics: if a call frame reverts or halts exceptionally, each account has again the pending delegation indicator, if any, that it had when the frame was entered.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "body": [
+                  {
+                    "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                    "op": "setSelfDelegate"
+                  }
+                ],
+                "op": "frame",
+                "reverts": false
+              }
+            ],
+            "op": "frame",
+            "reverts": true
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c3c_innerHaltCaught_keepsPending": {
+      "description": "Frame A records D1; frame B executes SETSELFDELEGATE(0) which halts, caller continues; top-level succeeds: D1 written.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          },
+          {
+            "delegate": "0x0000000000000000000000000000000000000000",
+            "gas": 100,
+            "haltReason": "zeroDelegate",
+            "result": "halt"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "success",
+        "totalGas": 9200,
+        "written": true
+      },
+      "group": "case3",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "Pending delegation indicators follow normal EVM revert semantics: if a call frame reverts or halts exceptionally, each account has again the pending delegation indicator, if any, that it had when the frame was entered.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          },
+          {
+            "body": [
+              {
+                "delegate": "0x0000000000000000000000000000000000000000",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c4a_twoSetSelfDelegate_lastWins": {
+      "description": "Two sibling frames record D1 then D2: single write of ef0101||D2, WRITE_GAS charged on both (D2 differs from pending D1).",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          },
+          {
+            "delegate": "0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+            "gas": 9100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "success",
+        "totalGas": 18200,
+        "written": true
+      },
+      "group": "case4",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "Record indicator as the pending delegation indicator of authority, replacing any recorded before. If indicator differs from the pending delegation indicator of authority, or from code if none is pending, charge SETSELFDELEGATE_WRITE_GAS.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          },
+          {
+            "body": [
+              {
+                "delegate": "0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c4b_sameIndicatorTwice_accessGasOnly": {
+      "description": "D1 recorded twice: second attempt equals pending, so only ACCESS_GAS.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          },
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "success",
+        "totalGas": 9200,
+        "written": true
+      },
+      "group": "case4",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "If indicator differs from the pending delegation indicator of authority, or from code if none is pending, charge SETSELFDELEGATE_WRITE_GAS.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          },
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c4c_backToCode_stillChargedVsPending": {
+      "description": "Already ef0101||D1. Record D2 (write gas), then D1 again: D1 differs from pending D2, so write gas again even though it equals code; final ef0101||D1.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+            "gas": 9100,
+            "result": "recorded"
+          },
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "observedCodeDuringTx": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "topLevel": "success",
+        "totalGas": 18200,
+        "written": true
+      },
+      "group": "case4",
+      "pre": {
+        "code": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+      },
+      "spec": "If indicator differs from the pending delegation indicator of authority, or from code if none is pending, charge SETSELFDELEGATE_WRITE_GAS.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          },
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c4d_sameDelegateFromEf0100_isWrite": {
+      "description": "ef0100||D0 recording D0: indicator ef0101||D0 differs from code (prefix), WRITE_GAS charged, ECDSA disabled.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+            "gas": 9100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "success",
+        "totalGas": 9100,
+        "written": true
+      },
+      "group": "case4",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "If indicator differs from the pending delegation indicator of authority, or from code if none is pending, charge SETSELFDELEGATE_WRITE_GAS.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c4e_secondOpSameFrameNotExecuted": {
+      "description": "Two SETSELFDELEGATE in the same frame: the first ends the frame, the second never runs; final ef0101||D1.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 9100,
+            "result": "recorded"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "success",
+        "totalGas": 9100,
+        "written": true
+      },
+      "group": "case4",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "Like RETURN, it ends the current call frame, so it pushes nothing.",
+      "tx": {
+        "body": [
+          {
+            "body": [
+              {
+                "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+                "op": "setSelfDelegate"
+              },
+              {
+                "delegate": "0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+                "op": "setSelfDelegate"
+              }
+            ],
+            "op": "frame",
+            "reverts": false
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c5a_regularContract_halts": {
+      "description": "Account holds regular deployed code (PUSH20 D1, 0xA7): exceptional halt, code unchanged.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 100,
+            "haltReason": "notDelegationIndicator",
+            "result": "halt"
+          }
+        ],
+        "ecdsaDisabled": false,
+        "finalCode": "0x73d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1a7",
+        "observedCodeDuringTx": "0x73d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1a7",
+        "topLevel": "halt",
+        "totalGas": 100,
+        "written": false
+      },
+      "group": "case5",
+      "pre": {
+        "code": "0x73d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1a7"
+      },
+      "spec": "SETSELFDELEGATE must cause an exceptional halt if: static context; code is not a 23-byte delegation indicator starting with 0xef0100 or 0xef0101 (including regular deployed contracts, empty accounts, and accounts under construction); delegate_address == address(0).",
+      "tx": {
+        "body": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "op": "setSelfDelegate"
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c5b_emptyAccount_halts": {
+      "description": "Account without code: exceptional halt.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 100,
+            "haltReason": "notDelegationIndicator",
+            "result": "halt"
+          }
+        ],
+        "ecdsaDisabled": false,
+        "finalCode": "0x",
+        "observedCodeDuringTx": "0x",
+        "topLevel": "halt",
+        "totalGas": 100,
+        "written": false
+      },
+      "group": "case5",
+      "pre": {
+        "code": "0x"
+      },
+      "spec": "SETSELFDELEGATE must cause an exceptional halt if: static context; code is not a 23-byte delegation indicator starting with 0xef0100 or 0xef0101 (including regular deployed contracts, empty accounts, and accounts under construction); delegate_address == address(0).",
+      "tx": {
+        "body": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "op": "setSelfDelegate"
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c5c_zeroDelegate_halts": {
+      "description": "Delegated account, delegate_address == 0: exceptional halt (would otherwise restore ECDSA).",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0x0000000000000000000000000000000000000000",
+            "gas": 100,
+            "haltReason": "zeroDelegate",
+            "result": "halt"
+          }
+        ],
+        "ecdsaDisabled": true,
+        "finalCode": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "observedCodeDuringTx": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "topLevel": "halt",
+        "totalGas": 100,
+        "written": false
+      },
+      "group": "case5",
+      "pre": {
+        "code": "0xef0101d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1"
+      },
+      "spec": "SETSELFDELEGATE must cause an exceptional halt if: static context; code is not a 23-byte delegation indicator starting with 0xef0100 or 0xef0101 (including regular deployed contracts, empty accounts, and accounts under construction); delegate_address == address(0).",
+      "tx": {
+        "body": [
+          {
+            "delegate": "0x0000000000000000000000000000000000000000",
+            "op": "setSelfDelegate"
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c5d_staticContext_halts": {
+      "description": "Executed under STATICCALL: exceptional halt.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 100,
+            "haltReason": "staticContext",
+            "result": "halt"
+          }
+        ],
+        "ecdsaDisabled": false,
+        "finalCode": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "observedCodeDuringTx": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "halt",
+        "totalGas": 100,
+        "written": false
+      },
+      "group": "case5",
+      "pre": {
+        "code": "0xef0100d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "SETSELFDELEGATE must cause an exceptional halt if: static context; code is not a 23-byte delegation indicator starting with 0xef0100 or 0xef0101 (including regular deployed contracts, empty accounts, and accounts under construction); delegate_address == address(0).",
+      "tx": {
+        "body": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "op": "setSelfDelegate",
+            "static": true
+          }
+        ],
+        "rootReverts": false
+      }
+    },
+    "c5e_unknownIndicatorVersion_halts": {
+      "description": "Code 0xef0102||D0 is not an ef0100/ef0101 indicator: exceptional halt.",
+      "expected": {
+        "attempts": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "gas": 100,
+            "haltReason": "notDelegationIndicator",
+            "result": "halt"
+          }
+        ],
+        "ecdsaDisabled": false,
+        "finalCode": "0xef0102d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "observedCodeDuringTx": "0xef0102d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "topLevel": "halt",
+        "totalGas": 100,
+        "written": false
+      },
+      "group": "case5",
+      "pre": {
+        "code": "0xef0102d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0"
+      },
+      "spec": "SETSELFDELEGATE must cause an exceptional halt if: static context; code is not a 23-byte delegation indicator starting with 0xef0100 or 0xef0101 (including regular deployed contracts, empty accounts, and accounts under construction); delegate_address == address(0).",
+      "tx": {
+        "body": [
+          {
+            "delegate": "0xd1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+            "op": "setSelfDelegate"
+          }
+        ],
+        "rootReverts": false
+      }
+    }
+  },
+  "eip": 7851,
+  "model": "ts/src/eip7851Model.ts (reference state machine, not a client)",
+  "note": "Gas is the opcode charge only (ACCESS 100, WRITE 9000); a halting attempt also consumes the rest of its frame's gas. Forge harness cross-checks a subset; revm cannot hold 0xef0101 code, so the Solidity harness keeps written indicators in storage.",
+  "specSource": "https://github.com/ethereum/EIPs/pull/12884",
+  "version": 1
+}
