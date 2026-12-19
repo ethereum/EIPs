@@ -1,0 +1,64 @@
+<svg width="680" height="412" viewBox="0 0 680 412" xmlns="http://www.w3.org/2000/svg" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">
+<title>Three example frame transactions</title>
+<desc>Three frame transactions, each read top to bottom. Simple transfer: a PROOF frame with the sender's signature, a VERIFY frame in which the sender approves execution and payment, and a SENDER frame that sends value to the destination. Atomic approve and swap: the same PROOF and VERIFY frames, then two SENDER frames, approve and swap, joined in an atomic batch. Sponsored transaction with the fee paid in tokens: a PROOF frame with the sender's signature, a VERIFY frame in which the sender approves execution, a VERIFY frame in which the sponsor approves payment, a SENDER frame that transfers tokens to the sponsor, a SENDER frame with the user's call, and an optional DEFAULT frame for the sponsor's post-op.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#1F1F1E"/></marker></defs>
+<rect width="680" height="412" fill="#FFFFFF"/>
+<rect x="16" y="16" width="208" height="218" rx="10" fill="none" stroke="#8A8983" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="120.0" y="40" font-size="13" fill="#1F1F1E" text-anchor="middle" font-weight="bold">Simple transfer</text>
+<text x="120.0" y="56" font-size="11" fill="#5F5E5A" text-anchor="middle">Example 1a</text>
+<rect x="24" y="68" width="192" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="120.0" y="87" font-size="12" fill="#26215C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">PROOF</text>
+<text x="120.0" y="104" font-size="11" fill="#3C3489" text-anchor="middle">sender's signature</text>
+<rect x="24" y="122" width="192" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="120.0" y="141" font-size="12" fill="#26215C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">VERIFY</text>
+<text x="120.0" y="158" font-size="11" fill="#3C3489" text-anchor="middle">sender: execution + payment</text>
+<rect x="24" y="176" width="192" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="120.0" y="195" font-size="12" fill="#04342C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER</text>
+<text x="120.0" y="212" font-size="11" fill="#085041" text-anchor="middle">value to the destination</text>
+<rect x="236" y="16" width="208" height="316" rx="10" fill="none" stroke="#8A8983" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="340.0" y="40" font-size="13" fill="#1F1F1E" text-anchor="middle" font-weight="bold">Atomic approve + swap</text>
+<text x="340.0" y="56" font-size="11" fill="#5F5E5A" text-anchor="middle">Example 2</text>
+<rect x="244" y="68" width="192" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="340.0" y="87" font-size="12" fill="#26215C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">PROOF</text>
+<text x="340.0" y="104" font-size="11" fill="#3C3489" text-anchor="middle">sender's signature</text>
+<rect x="244" y="122" width="192" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="340.0" y="141" font-size="12" fill="#26215C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">VERIFY</text>
+<text x="340.0" y="158" font-size="11" fill="#3C3489" text-anchor="middle">sender: execution + payment</text>
+<rect x="239" y="178" width="202" height="130" rx="8" fill="none" stroke="#0F6E56" stroke-width="1"/>
+<rect x="244" y="184" width="192" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="340.0" y="203" font-size="12" fill="#04342C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER</text>
+<text x="340.0" y="220" font-size="11" fill="#085041" text-anchor="middle" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">approve(DEX, amount)</text>
+<rect x="244" y="238" width="192" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="340.0" y="257" font-size="12" fill="#04342C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER</text>
+<text x="340.0" y="274" font-size="11" fill="#085041" text-anchor="middle" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">swap(...)</text>
+<text x="340.0" y="301" font-size="11" fill="#085041" text-anchor="middle">atomic batch: all or nothing</text>
+<rect x="456" y="16" width="208" height="380" rx="10" fill="none" stroke="#8A8983" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="560.0" y="40" font-size="13" fill="#1F1F1E" text-anchor="middle" font-weight="bold">Sponsored, fee in tokens</text>
+<text x="560.0" y="56" font-size="11" fill="#5F5E5A" text-anchor="middle">Example 3</text>
+<rect x="464" y="68" width="192" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="560.0" y="87" font-size="12" fill="#26215C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">PROOF</text>
+<text x="560.0" y="104" font-size="11" fill="#3C3489" text-anchor="middle">sender's signature</text>
+<rect x="464" y="122" width="192" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="560.0" y="141" font-size="12" fill="#26215C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">VERIFY</text>
+<text x="560.0" y="158" font-size="11" fill="#3C3489" text-anchor="middle">sender: execution</text>
+<rect x="464" y="176" width="192" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="560.0" y="195" font-size="12" fill="#26215C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">VERIFY</text>
+<text x="560.0" y="212" font-size="11" fill="#3C3489" text-anchor="middle">sponsor: payment</text>
+<rect x="464" y="230" width="192" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="560.0" y="249" font-size="12" fill="#04342C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER</text>
+<text x="560.0" y="266" font-size="11" fill="#085041" text-anchor="middle" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">transfer(sponsor, fees)</text>
+<rect x="464" y="284" width="192" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="560.0" y="303" font-size="12" fill="#04342C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER</text>
+<text x="560.0" y="320" font-size="11" fill="#085041" text-anchor="middle">the user's call</text>
+<rect x="464" y="338" width="192" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="560.0" y="357" font-size="12" fill="#04342C" text-anchor="middle" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">DEFAULT</text>
+<text x="560.0" y="374" font-size="11" fill="#085041" text-anchor="middle">sponsor's post-op (optional)</text>
+<rect x="24" y="262" width="12" height="12" rx="2" fill="#EEEDFE" stroke="#534AB7"/>
+<text x="44" y="272" font-size="11.5" fill="#1F1F1E" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">PROOF, VERIFY</text>
+<text x="44" y="288" font-size="11.5" fill="#5F5E5A">must succeed, or the</text>
+<text x="44" y="303" font-size="11.5" fill="#5F5E5A">transaction is invalid</text>
+<rect x="24" y="328" width="12" height="12" rx="2" fill="#E1F5EE" stroke="#0F6E56"/>
+<text x="44" y="338" font-size="11.5" fill="#1F1F1E" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER, DEFAULT</text>
+<text x="44" y="354" font-size="11.5" fill="#5F5E5A">may fail: the frame, or its</text>
+<text x="44" y="369" font-size="11.5" fill="#5F5E5A">atomic batch, is reverted</text>
+</svg>
