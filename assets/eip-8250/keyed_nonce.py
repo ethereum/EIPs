@@ -10,7 +10,7 @@ path.append(current_dir + '/../eip-8141')
 from frame_tx_hashes import FrameTx, FrameTxFees  # noqa: E402
 from vectors import (  # noqa: E402
     BLOB_VERSIONED_HASH, EMPTY_PROOF, EXPLICIT_PROOF, SENDER_ADDRESS, SIGHASH_PROOF,
-    make_partial, make_vector, proof_frame, sender_frame, verify_frame, word, write_vectors,
+    make_vector, proof_frame, sender_frame, verify_frame, word, write_vectors,
 )
 
 VECTORS_PATH = os_path.join(current_dir, 'transaction-hash-vectors.json')
@@ -67,14 +67,7 @@ def frame_transaction(
 
 
 def build_vectors() -> list:
-    vectors = []
-    for name, scenario in SCENARIOS.items():
-        tx = frame_transaction(**scenario)
-        vector = make_vector(name, tx)
-        if name == 'mixed':
-            vector['partial'] = make_partial(tx)
-        vectors.append(vector)
-    return vectors
+    return [make_vector(name, frame_transaction(**scenario)) for name, scenario in SCENARIOS.items()]
 
 
 if __name__ == '__main__':

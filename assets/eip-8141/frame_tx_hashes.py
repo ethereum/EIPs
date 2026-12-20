@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from hashlib import new as new_hash, shake_256
+from hashlib import shake_256
 from typing import Sequence
 
 BYTES_PER_CHUNK = 40
@@ -201,7 +201,7 @@ def compute_sig_hash(tx: FrameTx) -> bytes:
 
 
 def compute_tx_hash(tx: FrameTx) -> bytes:
-    return new_hash('keccak-256', bytes([FRAME_TX_TYPE]) + payload_root(tx)).digest()
+    return compute_sig_hash(tx)
 
 
 def transaction_trie_value(tx: FrameTx) -> bytes:

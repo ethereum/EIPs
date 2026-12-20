@@ -1,4 +1,5 @@
 import json
+from hashlib import new as new_hash
 from os import path as os_path
 from typing import Any, Sequence
 
@@ -128,16 +129,21 @@ def to_hex(data: bytes) -> str:
 
 def make_vector(name: str, tx: plain.FrameTx) -> dict:
     ssz_tx = ssz_transaction(tx)
+    signing_data = SigningData(
+        object_root=ssz_tx.payload.hash_tree_root(),
+        domain=Domain(DOMAIN_FRAME_TX + b'\x00' * 36),
+    )
     return {
         'name': name,
         'rawTransaction': to_hex(raw_transaction(tx)),
-        'payloadRoot': to_hex(ssz_tx.payload.hash_tree_root()),
+        'signingPreimage': to_hex(SHAKE256_320_SSZ_SIGNING_PREFIX + signing_data.encode_bytes()),
         'sigHash': to_hex(compute_sig_hash(tx)),
         'wideSigHash': to_hex(compute_sig_hash_40(tx)),
+        'txHash': to_hex(compute_tx_hash(tx)),
+        'payloadHash': to_hex(new_hash('keccak-256', raw_transaction(tx)).digest()),
         'proofRoots': [to_hex(proof.hash_tree_root()) for proof in ssz_tx.proofs],
         'proofsRoot': to_hex(ssz_tx.proofs.hash_tree_root()),
         'txRoot': to_hex(ssz_tx.hash_tree_root()),
-        'txHash': to_hex(compute_tx_hash(tx)),
     }
 
 
@@ -150,28 +156,11 @@ def resolve_claim(data: bytes, sig_hash_40: bytes) -> bytes:
     return data[:end]
 
 
-def make_partial(tx: plain.FrameTx) -> dict:
-    ssz_tx = ssz_transaction(tx)
-    signing_data = SigningData(
-        object_root=ssz_tx.payload.hash_tree_root(),
-        domain=Domain(DOMAIN_FRAME_TX + b'\x00' * 36),
-    )
-    return {
-        'signingPreimage': to_hex(SHAKE256_320_SSZ_SIGNING_PREFIX + signing_data.encode_bytes()),
-        'proofInputs': [
-            {'root': to_hex(ssz_tx.proofs[0].hash_tree_root())},
-            *({'proof': to_hex(proof)} for proof in list(ssz_tx.proofs)[1:]),
-        ],
-    }
-
-
 def build_vectors() -> list:
     vectors = []
     for name, scenario in SCENARIOS.items():
         tx = frame_transaction(**scenario)
         vector = make_vector(name, tx)
-        if name == 'mixed':
-            vector['partial'] = make_partial(tx)
         if name in RESOLVED_CLAIMS:
             sig_hash_40 = compute_sig_hash_40(tx)
             vector['resolvedClaims'] = [

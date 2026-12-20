@@ -1,6 +1,6 @@
 import json
 
-from remerkleable.progressive import ProgressiveByteList, ProgressiveList
+from remerkleable.progressive import ProgressiveList
 from remerkleable.tree import Hasher
 
 import frame_tx_hashes as plain
@@ -25,8 +25,7 @@ def test_vectors():
         assert ssz_tx.payload.hash_tree_root() != ssz_tx.payload.data().hash_tree_root()
         assert vector['wideSigHash'][:66] == vector['sigHash']
         assert to_hex(transaction_trie_value(tx)) == '0x06' + vector['txRoot'][2:]
-        payload_root = bytes.fromhex(vector['payloadRoot'][2:])
-        assert to_hex(Hasher.keccak256(bytes([FRAME_TX_TYPE]) + payload_root)) == vector['txHash']
+        assert vector['txHash'] == vector['sigHash']
         assert to_hex(compute_tx_hash(tx)) == vector['txHash']
 
     by_name = {vector['name']: vector for vector in vectors}
@@ -35,6 +34,7 @@ def test_vectors():
         assert by_name[name]['sigHash'] == by_name['mixed']['sigHash']
         assert by_name[name]['txRoot'] != by_name['mixed']['txRoot']
         assert by_name[name]['txHash'] == by_name['mixed']['txHash']
+        assert by_name[name]['payloadHash'] != by_name['mixed']['payloadHash']
 
     for name, literal in (('wide-40', False), ('literal-40', True), ('literal-41', True)):
         claim = frame_transaction(**SCENARIOS[name]).frames[0].data
@@ -56,7 +56,7 @@ def test_plain():
     for vector in vectors:
         tx = frame_transaction(**SCENARIOS[vector['name']])
 
-        assert to_hex(plain.payload_root(tx)) == vector['payloadRoot']
+        assert '0x81' + plain.payload_root(tx).hex() + '06000008' + '00' * 36 == vector['signingPreimage']
         assert to_hex(plain.proofs_root(tx)) == vector['proofsRoot']
         assert to_hex(plain.transaction_root(tx)) == vector['txRoot']
         assert to_hex(plain.compute_sig_hash_40(tx)) == vector['wideSigHash']
@@ -65,28 +65,22 @@ def test_plain():
         assert plain.transaction_trie_value(tx) == transaction_trie_value(tx)
 
 
-def test_partial():
+def test_preimage():
     with open(VECTORS_PATH) as f:
-        vector = {vector['name']: vector for vector in json.load(f)}['mixed']
-    partial = vector['partial']
+        vectors = json.load(f)
 
-    signing_preimage = bytes.fromhex(partial['signingPreimage'][2:])
-    assert len(signing_preimage) == 81
-    payload_root = signing_preimage[1:41]
-    assert to_hex(payload_root) == vector['payloadRoot']
-    assert to_hex(Hasher.shake256_320(signing_preimage)) == vector['wideSigHash']
+    for vector in vectors:
+        signing_preimage = bytes.fromhex(vector['signingPreimage'][2:])
+        assert len(signing_preimage) == 81
+        payload_root = signing_preimage[1:41]
+        assert to_hex(Hasher.shake256_320(signing_preimage)) == vector['wideSigHash']
 
-    proof_roots = [
-        bytes.fromhex(proof_input['root'][2:]) if 'root' in proof_input
-        else ProgressiveByteList(hash=Hasher.shake256_320)(bytes.fromhex(proof_input['proof'][2:])).hash_tree_root()
-        for proof_input in partial['proofInputs']
-    ]
-    proofs_root = ProgressiveList(hash=Hasher.shake256_320)[Root](proof_roots).hash_tree_root()
-    assert to_hex(proofs_root) == vector['proofsRoot']
+        proof_roots = [bytes.fromhex(proof_root[2:]) for proof_root in vector['proofRoots']]
+        proofs_root = ProgressiveList(hash=Hasher.shake256_320)[Root](proof_roots).hash_tree_root()
+        assert to_hex(proofs_root) == vector['proofsRoot']
 
-    tx_root = Hasher.shake256_320(payload_root + proofs_root)
-    assert to_hex(tx_root) == vector['txRoot']
-    assert to_hex(Hasher.keccak256(bytes([FRAME_TX_TYPE]) + payload_root)) == vector['txHash']
+        tx_root = Hasher.shake256_320(payload_root + proofs_root)
+        assert to_hex(tx_root) == vector['txRoot']
 
 
 def test_targets():
@@ -125,6 +119,6 @@ def test_receipts():
 if __name__ == '__main__':
     test_vectors()
     test_plain()
-    test_partial()
+    test_preimage()
     test_targets()
     test_receipts()

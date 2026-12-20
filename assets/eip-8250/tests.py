@@ -20,7 +20,7 @@ def test_vectors():
         validate_nonce_fields(tx)
         assert tx.frames[-2].limits.state >= KEYED_NONCE_FIRST_USE_STATE_GAS * len(tx.nonce_keys)
 
-        assert to_hex(plain.payload_root(tx)) == vector['payloadRoot']
+        assert '0x81' + plain.payload_root(tx).hex() + '06000008' + '00' * 36 == vector['signingPreimage']
         assert to_hex(plain.proofs_root(tx)) == vector['proofsRoot']
         assert to_hex(plain.transaction_root(tx)) == vector['txRoot']
         assert to_hex(plain.compute_sig_hash(tx)) == vector['sigHash']
@@ -43,6 +43,7 @@ def test_vectors():
         assert by_name[name]['sigHash'] == by_name['mixed']['sigHash']
         assert by_name[name]['txRoot'] != by_name['mixed']['txRoot']
         assert by_name[name]['txHash'] == by_name['mixed']['txHash']
+        assert by_name[name]['payloadHash'] != by_name['mixed']['payloadHash']
 
     mixed = ssz_transaction(frame_transaction(**SCENARIOS['mixed']))
     for name, sighash in (('replace-sighash-proof', True), ('replace-explicit-proof', False)):

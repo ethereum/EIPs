@@ -1,5 +1,3 @@
-from remerkleable.tree import Hasher
-
 from frame_tx_hashes import FrameTx, claim_length
 from ssz_signing import DomainType, Hash40, compute_ssz_sig_hash
 from ssz_types import (
@@ -9,8 +7,6 @@ from ssz_types import (
 )
 
 DOMAIN_FRAME_TX = DomainType('0x06000008')
-
-keccak = Hasher.keccak256
 
 
 def ssz_frame(frame, data) -> Frame:
@@ -78,7 +74,7 @@ def compute_sig_hash(tx: FrameTx) -> bytes:
 
 
 def compute_tx_hash(tx: FrameTx) -> bytes:
-    return keccak(bytes([FRAME_TX_TYPE]) + ssz_transaction(tx).payload.hash_tree_root())
+    return compute_sig_hash(tx)
 
 
 def transaction_trie_value(tx: FrameTx) -> bytes:

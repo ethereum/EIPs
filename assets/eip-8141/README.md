@@ -6,7 +6,7 @@
 python tests.py
 ```
 
-`hashlib` and the library take Keccak-256 from OpenSSL, which has it from version 3.2.
+`vectors.py` takes Keccak-256 from `hashlib`, which needs OpenSSL 3.2 or newer.
 
 | File | Content |
 | - | - |
