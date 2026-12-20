@@ -348,6 +348,8 @@ A rotation waits for two things. When its request is processed it takes its turn
 
 A signature of the validator at `index` over a message of the epoch `epoch` MUST be verified against `get_signing_pubkey(state, index, epoch)`. The epoch of an attestation is its target epoch, and the epoch of any other message is that of the slot it is for. The rule holds wherever the signature is verified: in the state transition, in fork choice, in gossip validation, in a block and inside an aggregate proof.
 
+`state` is a state of the branch that the message belongs to, not the head of the node that verifies it. In gossip validation it is the post-state of the parent of a block, and the state of the block that an attestation or a payload attestation names.
+
 `process_key_rotations` writes a new key and VRF root into the registry at the start of their first epoch. Functions that verify a message of the current slot against `state.validators[index].pubkey`, such as `verify_block_signature`, need no change, and neither does `is_valid_vrf_proof`.
 
 A signature in a proposer slashing or an attester slashing is valid if `is_valid_slashing_signature` accepts it for its signer, whatever the epoch of the signed message.
@@ -401,8 +403,8 @@ A validator that rotates its key:
 
 1. Generates a new XMSS key and, unless it keeps its VRF root, a new VRF seed. It SHOULD NOT reuse a key or a seed that another validator or a builder uses.
 2. Signs the proof of possession at an unused leaf of the new key, and records that leaf as used before it sends the request.
-3. Sends the request from its execution address, then waits until `state.key_rotations` holds its record with an `epoch` other than `FAR_FUTURE_EPOCH`.
-4. Signs every message of an epoch before `epoch` with its previous key, and every message of `epoch` or of a later epoch with its new key. From `epoch` it reveals VRF proofs from the tree of the VRF root in its record.
+3. Sends the request from its execution address. Until the state of its latest finalized checkpoint, `F`, holds its record with an `epoch` other than `FAR_FUTURE_EPOCH`, it signs a message of epoch `e` with its previous key only if `e` is before `compute_activation_exit_epoch(get_current_epoch(F))`, or before the `earliest_epoch` of its record if `F` holds one. It signs no message of a later epoch. No branch that descends from `F` can switch earlier.
+4. Once `F` holds the record with an `epoch`, signs every message of an epoch before `epoch` with its previous key, and every message of `epoch` or of a later epoch with its new key. From `epoch` it reveals VRF proofs from the tree of the VRF root in its record. If two signers hold the keys, each signs only the messages that this rule gives its key.
 5. Applies the signing history of its previous key to its new key. It MUST NOT sign with the new key a block or an attestation that the conditions of [EIP-3076](./eip-3076.md) forbid after what the previous key signed.
 6. MUST NOT sign with its previous key from `epoch`, and SHOULD destroy that key once its record has left the state.
 
@@ -413,6 +415,8 @@ A validator that rotates its key:
 This EIP specifies a mechanism that was outlined before it. Replacing a validator key at once and keeping the old key for a while, so that it can still be slashed, was suggested in the discussion of native distributed validators on Ethereum Research in January 2026. At the post-quantum consensus breakout call of 4 December 2026, an execution request that changes the key, both keys tracked for slashing, key changes that wait for finality and a limit on changes per epoch were each proposed. The Izar validator guide tells a validator to rotate its key once its leaves are used, and the review of that sentence mentions a request for it as possible in a later fork.
 
 What this EIP adds is the rules that make the outline complete: which key verifies which message, how long a previous key remains evidence and why that is long enough, what happens to deposits and to the VRF root, and how fast signers may change.
+
+A research draft of the consensus specifications, [One-time validator signing key rotation](https://github.com/ethereum/consensus-specs/blob/cc8982b41f64a3a8598ce247083939bcb3312f73/specs/_features/pq/key-rotation.md), was published in December 2026. It allows one rotation per validator through a new request type, switches a fixed number of epochs after the request, and keeps the VRF root. This EIP adopts two of its rules: a signature is verified against the state of the branch it belongs to, and a validator that expects a rotation chooses the key of each duty from a finalized state.
 
 ### The registration request is reused
 
@@ -437,6 +441,10 @@ Two alternatives were considered. Without a limit, every rotation would take eff
 ### Either key is slashing evidence
 
 Two branches can schedule the same rotation for different epochs, and a branch that forked before a request does not schedule it at all. A validator that signs on two such branches signs messages of one epoch with two keys. A slashing must be able to pair them, so both keys of a record count for a message of any epoch, and the new key counts before it takes effect. For the same reason the evidence of an attester slashing chooses a key for each attester and each attestation.
+
+### Keys follow the branch and finality
+
+Two branches can schedule the same rotation for different epochs, so the key that a message takes depends on its branch. A verifier takes the key from the state of that branch, since its own head may be on another branch and name another key. A signer takes it from its latest finalized state, from which every branch that it may sign on descends, and does not sign when that state cannot tell yet. That happens only when finality lags by `1 + MAX_SEED_LOOKAHEAD` epochs or more. Both rules come from the research draft cited in [Prior discussion](#prior-discussion).
 
 ### One record instead of two keys in every validator
 
@@ -508,6 +516,18 @@ A request is processed in slot 32,010, which is in epoch 1,000, and no check fai
 
 With an `earliest_epoch` of 1,020, the `epoch` of the record becomes 1,020 at the end of epoch 1,002, the registry holds `K1` at the end of epoch 1,019, and the record is removed at the end of epoch 5,115.
 
+### Signer
+
+For the validator of the first schedule, `F` is the state of its latest finalized checkpoint.
+
+| Epoch of `F` | Record in `F` | `K0` signs | `K1` signs |
+| - | - | - | - |
+| 1,000 | None, since slot 32,010 is after slot 32,000 | Messages of epochs before 1,005 | Nothing |
+| 1,001 | `epoch` is `FAR_FUTURE_EPOCH` | Messages of epochs before 1,006 | Nothing |
+| 1,003 | `epoch` is 1,007 | Messages of epochs before 1,007 | Messages of epoch 1,007 and later |
+
+Neither key signs a message of a later epoch until `F` advances. With finality two epochs behind, the validator never waits: in epoch 1,005, `F` is from epoch 1,003.
+
 ### Keys
 
 For the validator of the first schedule:
@@ -555,7 +575,7 @@ A rotation suits a key that is lost, that is about to run out of leaves, or that
 
 ### Signing history
 
-Both keys of a record are slashing keys, so a vote signed with the new key and a conflicting vote signed with the previous key slash the validator. A client that starts the new key with an empty signing history can produce such a pair. So can two signers that run at the same time, one with each key. The previous signer MUST be stopped before the new one starts.
+Both keys of a record are slashing keys, so a vote signed with the new key and a conflicting vote signed with the previous key slash the validator. A client that starts the new key with an empty signing history can produce such a pair. So can two signers that run at the same time, one with each key, unless each follows the rules of [Validator](#validator). The new signer MUST start from the signing history of the previous one.
 
 ### Leaf reuse
 
@@ -577,7 +597,7 @@ A recorded rotation cannot be cancelled, and the validator cannot rotate again f
 
 ### Non-finality
 
-Rotations are not scheduled while the chain does not finalize, as deposits are not applied. A validator that lost its key stays offline for that time.
+Rotations are not scheduled while the chain does not finalize, as deposits are not applied. A validator that lost its key stays offline for that time. A validator whose rotation is not yet scheduled in its finalized state also stops signing once finality lags by `1 + MAX_SEED_LOOKAHEAD` epochs or more, unless the `earliest_epoch` of its record is still ahead.
 
 A request keeps its turn in the queue while it waits for finality. Rotations whose turn has passed are scheduled for the same epoch when their requests are finalized, as are those of the first three epochs of a queue that starts empty. The limit therefore bounds the balance that rotates between a request and any later epoch, and not the balance that rotates in a single epoch.
 
