@@ -284,6 +284,11 @@ def process_validator_pq_registration_request(
     pubkey = XMSSPubkey(request.pq_data[:40])
     if get_validator_index_of_pubkey(state, pubkey) is not None:
         return
+    # Verify the new key is not preregistered and no pending deposit names it
+    if get_validator_preregistration(state, pubkey) is not None:
+        return
+    if is_pending_validator(state.pending_deposits, pubkey):
+        return
     # The rotation takes its turn in the rotation queue
     earliest_epoch = compute_key_rotation_epoch_and_update_churn(state, validator.effective_balance)
     state.key_rotations.append(
@@ -589,7 +594,7 @@ A validator that rotates can choose a new VRF root. It commits to the root in it
 
 ### Front-running the new key
 
-A deposit carries no signature, so anyone who sees a rotation request before it is included can send a deposit for its new key. If the request is processed before that deposit is applied, the deposit tops up the rotating validator. A deposit is applied only after it is finalized, which takes about two epochs at the least, so the request loses only if it is still unprocessed by then. It is then ignored, and the owner repeats it with another new key.
+A request is ignored if its new key is preregistered or named by a pending deposit. Such a deposit may carry other withdrawal credentials, so it must not top up the rotating validator. A deposit carries no signature, so anyone who sees a rotation request before it is processed can block it this way, at the cost of a deposit. The owner then repeats the request with another new key.
 
 ### A rotation cannot be cancelled
 
