@@ -52,15 +52,18 @@ def frame_transaction(raw_transaction: bytes) -> FrameTx:
 
 
 def test_vectors():
+    vectors = []
     for eip in ('eip-8141', 'eip-8250'):
         with open(os_path.join(ASSETS, eip, 'transaction-hash-vectors.json')) as f:
-            vectors = json.load(f)
-        for vector in vectors:
-            tx = frame_transaction(bytes.fromhex(vector['rawTransaction'][2:]))
-            assert '0x' + signing_preimage(tx).hex() == vector['signingPreimage']
-            assert '0x' + compute_sig_hash_40(tx).hex() == vector['wideSigHash']
-            assert '0x' + compute_sig_hash(tx).hex() == vector['sigHash']
-            assert '0x' + compute_tx_hash(tx).hex() == vector['txHash']
+            vectors += json.load(f)
+    with open(os_path.join(ASSETS, 'eip-8141', 'mixed-signatures.json')) as f:
+        vectors.append(json.load(f))
+    for vector in vectors:
+        tx = frame_transaction(bytes.fromhex(vector['rawTransaction'][2:]))
+        assert '0x' + signing_preimage(tx).hex() == vector['signingPreimage']
+        assert '0x' + compute_sig_hash_40(tx).hex() == vector['wideSigHash']
+        assert '0x' + compute_sig_hash(tx).hex() == vector['sigHash']
+        assert '0x' + compute_tx_hash(tx).hex() == vector['txHash']
 
 
 if __name__ == '__main__':

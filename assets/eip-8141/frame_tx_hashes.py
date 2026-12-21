@@ -122,8 +122,8 @@ def payload_root(tx: FrameTx) -> bytes:
         byte_vector_root(tx.sender, 20),
         progressive_list_root([frame_root(frame) for frame in tx.frames]),
         progressive_container_root([
-            uint_root(tx.fees.max_fee, 32),
-            uint_root(tx.fees.max_priority_fee_per_gas, 32),
+            uint_root(tx.fees.max_fee, 16),
+            uint_root(tx.fees.max_priority_fee_per_gas, 16),
         ]),
         progressive_list_root([byte_vector_root(h, 32) for h in tx.blob_versioned_hashes]),
     ]), 0x01)
