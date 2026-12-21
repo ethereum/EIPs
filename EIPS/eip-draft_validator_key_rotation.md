@@ -395,7 +395,7 @@ The Izar specification does not yet define how an indexed attestation proves the
 * The signature of each attester is valid if `is_valid_slashing_signature` accepts it for that attester and the signing root of the attestation data.
 * The key is chosen for each attester and each attestation separately. The two attestations of a slashing MAY be signed with different keys of the same attester.
 * An indexed attestation that carries one signature per attester needs nothing more.
-* An indexed attestation that carries an aggregate proof MUST also carry, for each attester, the position in `get_slashing_pubkeys(state, index)` of the key that the proof was made for. The proof is verified against the keys so chosen.
+* An indexed attestation that carries an aggregate proof MUST also carry, for each attester, a bit that is set if the proof was made for the new key of a record. The proof is verified against the last key of `get_slashing_pubkeys(state, index)` for an attester whose bit is set, and against the first key otherwise. Unlike a position in that list, the bit stays valid when a record is added or removed.
 
 #### Deposits and other requests
 
