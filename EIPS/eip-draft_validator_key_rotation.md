@@ -56,6 +56,8 @@ To rotate a key, the execution address of a validator calls the contract with th
 | `128:130` | `sweep_threshold` | Ignored by the consensus layer, SHOULD be zero |
 | `130:2394` | `signature` | Proof of possession of the new key |
 
+The new key must be unused, so a request that only changes the VRF root also replaces the key.
+
 The contract verifies the proof of possession as before. It is a signature by the new key, at any leaf, of `keccak256(POP_DOMAIN ++ chain_id.to_bytes(32, 'big') ++ validator_pubkey ++ pq_data[0:40]) ++ b'\x00' * 8`.
 
 The 128-byte input of EIP-8483 asked for a consolidation at the migration and has no meaning after it. The consensus layer ignores the requests it produces.
@@ -351,7 +353,7 @@ def process_key_rotations(state: BeaconState) -> None:
     state.key_rotations = KeyRotations(data=rotations)
 ```
 
-A rotation waits for two things. When its request is processed it takes its turn in the rotation queue, as a consolidation does in the consolidation queue, and `earliest_epoch` records that turn. Once the slot of its request is finalized, the condition that a pending deposit also waits for, it is scheduled for its turn, or for `compute_activation_exit_epoch(current_epoch)` if its turn comes sooner. That epoch is `1 + MAX_SEED_LOOKAHEAD` epochs ahead, as for an activation.
+A rotation waits for two things. When its request is processed it takes its turn in the rotation queue, as a consolidation does in the consolidation queue, and `earliest_epoch` records that turn. Once the slot of its request is finalized, the condition that a pending deposit also waits for, it is scheduled for its turn, or for `compute_activation_exit_epoch(current_epoch)` if its turn comes sooner. That epoch is `1 + MAX_SEED_LOOKAHEAD` epochs ahead, as for an activation. A recorded rotation takes effect even if its validator has since initiated an exit, been slashed or been consolidated into another validator.
 
 #### Signatures
 
@@ -412,9 +414,9 @@ A validator that rotates its key:
 
 1. Generates a new XMSS key and, unless it keeps its VRF root, a new VRF seed. It SHOULD NOT reuse a key or a seed that another validator or a builder uses.
 2. Signs the proof of possession at an unused leaf of the new key, and records that leaf as used before it sends the request.
-3. Sends the request from its execution address. Until the state of its latest finalized checkpoint, `F`, holds its record with an `epoch` other than `FAR_FUTURE_EPOCH`, it signs a message of epoch `e` with its previous key only if `e` is before `compute_activation_exit_epoch(get_current_epoch(F))`, or before the `earliest_epoch` of its record if `F` holds one. It signs no message of a later epoch. No branch that descends from `F` can switch earlier.
+3. Sends the request from its execution address. Until the state of its latest finalized checkpoint, `F`, holds its record with an `epoch` other than `FAR_FUTURE_EPOCH`, it signs a message of epoch `e` with its previous key only if `e < max(compute_activation_exit_epoch(get_current_epoch(F)), earliest_epoch)`, where `earliest_epoch` is that of its record in `F`, or zero if `F` holds none. It signs no message of a later epoch, since no branch that descends from `F` can switch earlier. If `F` holds no record once the block that carried the request is finalized, the request was ignored and the previous key stays the only one.
 4. Once `F` holds the record with an `epoch`, signs every message of an epoch before `epoch` with its previous key, and every message of `epoch` or of a later epoch with its new key. From `epoch` it reveals VRF proofs from the tree of the VRF root in its record. If two signers hold the keys, each signs only the messages that this rule gives its key.
-5. Applies the signing history of its previous key to its new key. It MUST NOT sign with the new key a block or an attestation that the conditions of [EIP-3076](./eip-3076.md) forbid after what the previous key signed.
+5. Applies the signing history of its previous key to its new key. It MUST NOT sign with the new key a block or an attestation that the conditions of [EIP-3076](./eip-3076.md) forbid after what the previous key signed. A rotation replaces the record of used leaves, not this history. A validator that has also lost its slashing protection history MUST restore it, or set safe source and target watermarks, before it signs with either key.
 6. MUST NOT sign with its previous key from `epoch`, and SHOULD destroy that key once its record has left the state.
 
 ## Rationale
@@ -443,7 +445,7 @@ Finality keeps slashing evidence valid on every branch of the chain (see [Accoun
 
 The rate limit bounds how fast the power to sign for stake can change hands (see [The execution address appoints the signer](#the-execution-address-appoints-the-signer)). Finality does nothing for that.
 
-The limit has the size of the consolidation churn limit, because a rotation hands stake to a new signer as a consolidation does. It has its own queue, so that consolidations cannot fill it and rotations cannot delay consolidations. At 42.3 million ETH of stake it is 645 ETH per epoch, which lets every validator rotate once in about 290 days. A rotation whose turn comes at once takes effect about seven epochs after its request, around 45 minutes. The size is provisional. A larger limit allows more frequent rotations and a faster change of signers.
+The limit has the size of the consolidation churn limit, because a rotation hands stake to a new signer as a consolidation does. It has its own queue, so that consolidations cannot fill it and rotations cannot delay consolidations. At 42.3 million ETH of stake it is 645 ETH per epoch, which lets every validator rotate once in about 290 days. A rotation whose turn comes at once takes effect about seven epochs after its request, around 45 minutes. The size is provisional. A larger limit allows more frequent rotations and a faster change of signers. As for consolidations, requests are ignored while the limit is at most `MIN_ACTIVATION_BALANCE`, which is the case below about 2.2 million ETH of stake.
 
 Two alternatives were considered. Without a limit, every rotation would take effect about seven epochs after its request, and nothing would bound a takeover of signing keys. With the consolidation queue shared, signers could not change faster than they can today, but a full consolidation queue would delay every rotation, including that of a validator that lost its key.
 
@@ -535,7 +537,7 @@ For the validator of the first schedule, `F` is the state of its latest finalize
 | 1,001 | `epoch` is `FAR_FUTURE_EPOCH` | Messages of epochs before 1,006 | Nothing |
 | 1,003 | `epoch` is 1,007 | Messages of epochs before 1,007 | Messages of epoch 1,007 and later |
 
-Neither key signs a message of a later epoch until `F` advances. With finality two epochs behind, the validator never waits: in epoch 1,005, `F` is from epoch 1,003.
+Neither key signs a message of a later epoch until `F` advances. With finality two epochs behind, the validator never waits: in epoch 1,005, `F` is from epoch 1,003. If the request had been ignored, `F` would never hold a record, and `K0` would keep signing.
 
 ### Keys
 
@@ -599,6 +601,8 @@ A key with a leaf that was used twice is therefore not broken at once, and its o
 ### Randomness
 
 A validator that rotates can choose a new VRF root. It commits to the root in its request, and the root is first used at least `1 + MAX_SEED_LOOKAHEAD` epochs after the request is finalized. The validator cannot choose between its two roots with knowledge of the randomness that either would produce. As before, a proposer can withhold its block.
+
+The proof of possession covers the new key, not the VRF root. A root whose seed nobody holds leaves the validator unable to propose until it rotates again, so a staking contract that submits requests for operators should take the root from the holder of the seed.
 
 ### Front-running the new key
 
