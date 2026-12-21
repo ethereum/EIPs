@@ -355,9 +355,9 @@ A rotation waits for two things. When its request is processed it takes its turn
 
 #### Signatures
 
-A signature of the validator at `index` over a message of the epoch `epoch` MUST be verified against `get_signing_pubkey(state, index, epoch)`. The epoch of an attestation is its target epoch, and the epoch of any other message is that of the slot it is for. The rule holds wherever the signature is verified: in the state transition, in fork choice, in gossip validation, in a block and inside an aggregate proof.
+A signature of the validator at `index` over a message of the epoch `epoch` MUST be verified against `get_signing_pubkey(state, index, epoch)`. The epoch of an attestation is its target epoch, and the epoch of any other message is that of the slot it is for, such as the proposal slot of proposer preferences. The rule holds wherever the signature is verified: in the state transition, in fork choice, in gossip validation, in a block and inside an aggregate proof.
 
-`state` is a state of the branch that the message belongs to, not the head of the node that verifies it. In gossip validation it is the post-state of the parent of a block, and the state of the block that an attestation or a payload attestation names.
+`state` is a state of the branch that the message belongs to, not the head of the node that verifies it, advanced to the slot of the message, since an epoch transition in between can schedule a rotation. In gossip validation it is the post-state of the parent of a block, or of the block that an attestation or a payload attestation names, advanced in this way. Equivalent shortcuts are allowed.
 
 `process_key_rotations` writes a new key and VRF root into the registry at the start of their first epoch. Functions that verify a message of the current slot against `state.validators[index].pubkey`, such as `verify_block_signature`, need no change, and neither does `is_valid_vrf_proof`.
 
@@ -545,6 +545,7 @@ For the validator of the first schedule:
 | - | - |
 | Attestation with target epoch 1,006, in a state that holds the record | Verified against `K0` |
 | Block of a slot of epoch 1,007 | Verified against `K1` |
+| Block of epoch 1,008 in gossip, whose parent is from epoch 1,002 | Verified against `K1`, with the parent's state advanced to the block's slot |
 | Slashing while the state holds the record, from slot 32,010 to the end of epoch 5,102 | A signature by `K0` or by `K1` is evidence |
 | Slashing from epoch 5,103 | Only a signature by `K1` is evidence |
 | Slashing signed by `K1`, after a later rotation to `K2` is recorded | Still evidence, with its position set against the including state |
