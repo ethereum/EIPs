@@ -1,5 +1,5 @@
 {
-    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "EVM Contract Storage Layout",
     "type": "object",
     "description": "Language-neutral description of an EVM contract's storage layout. See EIP-8317 (Contract Storage Layout Descriptor Format).",
@@ -23,14 +23,17 @@
             "title": "Compiler information",
             "type": "object",
             "description": "Identifies the source language and compiler used to produce this storage layout. Used to select the correct slot derivation formula.",
+            "if": { "properties": { "language": { "enum": ["Solidity", "Vyper"] } }, "required": ["language"] },
+            "then": { "required": ["version"] },
             "properties": {
                 "language": {
                     "type": "string",
+                    "enum": ["Solidity", "Vyper", "manual"],
                     "description": "Source language. This EIP defines formulas for 'Solidity' and 'Vyper'. 'manual' MUST be used when no compiler produced any part of the layout (e.g. Huff, raw Yul, hand-written assembly)."
                 },
                 "version": {
                     "type": "string",
-                    "description": "Compiler version string (e.g. '0.8.24'). Informative only."
+                    "description": "Compiler version string (e.g. '0.8.24'). Required for Solidity and Vyper, not for manual. For Vyper it selects the derivation formulas."
                 },
                 "settings": {
                     "type": "object",
@@ -39,6 +42,40 @@
                 }
             },
             "required": ["language"],
+            "additionalProperties": false
+        },
+
+        "context": {
+            "title": "Context",
+            "type": "object",
+            "description": "Which accounts this file applies to. Follows the 'contract' binding context of ERC-7730, plus 'codeHashes'. A file applies if the account matches 'deployments' or 'factory' (whichever are present) and, when 'codeHashes' is present, its code hash matches too.",
+            "properties": {
+                "deployments": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/deployment" },
+                    "minItems": 1
+                },
+                "factory": {
+                    "type": "object",
+                    "properties": {
+                        "deployEvent": { "type": "string", "description": "Solidity signature of the event emitted when the factory deploys an account." },
+                        "deployments": { "type": "array", "items": { "$ref": "#/$defs/deployment" }, "minItems": 1 }
+                    },
+                    "required": ["deployEvent", "deployments"],
+                    "additionalProperties": false
+                },
+                "codeHashes": {
+                    "type": "array",
+                    "items": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+                    "minItems": 1,
+                    "description": "keccak256 hashes of the account's code, as returned by eth_getCode. Not tied to a chain. A file with only codeHashes MUST NOT make claims about a single deployment."
+                }
+            },
+            "anyOf": [
+                { "required": ["deployments"] },
+                { "required": ["factory"] },
+                { "required": ["codeHashes"] }
+            ],
             "additionalProperties": false
         },
 
@@ -57,10 +94,35 @@
         }
     },
 
-    "required": ["compiler", "storage", "types"],
+    "required": ["compiler", "context", "storage", "types"],
+    "allOf": [
+        {
+            "if": { "properties": { "compiler": { "properties": { "language": { "const": "manual" } }, "required": ["language"] } }, "required": ["compiler"] },
+            "then": {
+                "properties": {
+                    "types": {
+                        "additionalProperties": {
+                            "properties": { "encoding": { "enum": ["inplace", "inplace_struct", "bitfield"], "description": "No derivation formulas are defined for the 'manual' language, so types that need one cannot be used." } }
+                        }
+                    }
+                }
+            }
+        }
+    ],
     "additionalProperties": false,
 
     "$defs": {
+
+        "deployment": {
+            "title": "Deployment",
+            "type": "object",
+            "properties": {
+                "chainId": { "type": "integer", "minimum": 1 },
+                "address": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" }
+            },
+            "required": ["chainId", "address"],
+            "additionalProperties": false
+        },
 
         "storageEntry": {
             "title": "Storage entry",
@@ -69,29 +131,24 @@
             "properties": {
                 "label": {
                     "type": "string",
-                    "description": "Source-level variable name."
-                },
-                "path": {
-                    "type": "string",
-                    "description": "Stable dot-separated identifier for this entry (e.g. 'vaults.lockedAmount'). If absent, consumers MUST compute it by joining label values from the top-level entry down through struct members."
+                    "pattern": "^[^.]+$",
+                    "description": "Source-level variable name. It MUST NOT contain '.', because labels are joined with '.' to form an entry's path."
                 },
                 "offset": {
                     "type": "integer",
-                    "description": "Byte offset within the storage slot where this entry begins."
+                    "minimum": 0,
+                    "maximum": 31,
+                    "default": 0,
+                    "description": "Byte offset within the storage slot where this entry begins, counted from the least significant byte. Defaults to 0."
                 },
                 "slot": {
                     "type": "string",
-                    "description": "Storage slot as a decimal string. For struct members, relative to the struct's base slot. For mappings and dynamic arrays, the base slot used to derive child slots."
+                    "pattern": "^(0|[1-9][0-9]*)$",
+                    "description": "Storage slot as a decimal string. For struct members, relative to the struct's base slot. For mappings and dynamic arrays, the base slot used to derive child slots. REQUIRED, except when baseSlotDerivation.scheme is 'erc1967', 'erc7201' or 'keccak256', in which case it MUST be omitted and consumers compute it."
                 },
                 "type": {
                     "type": "string",
                     "description": "Type identifier referencing an entry in the file's 'types' object."
-                },
-                "source": {
-                    "type": "string",
-                    "enum": ["compiler", "manual"],
-                    "default": "compiler",
-                    "description": "'compiler' (default): slot/offset were emitted by the compiler named in compiler.language from verifiable source code. 'manual': the file author declared slot directly."
                 },
                 "baseSlotDerivation": {
                     "$ref": "#/$defs/baseSlotDerivation"
@@ -100,7 +157,20 @@
                     "$ref": "#/$defs/displayAnnotation"
                 }
             },
-            "required": ["label", "offset", "slot", "type"],
+            "required": ["label", "type"],
+            "if": {
+                "required": ["baseSlotDerivation"],
+                "properties": {
+                    "baseSlotDerivation": {
+                        "required": ["scheme"],
+                        "properties": {
+                            "scheme": { "enum": ["erc1967", "erc7201", "keccak256"] }
+                        }
+                    }
+                }
+            },
+            "then": { "not": { "required": ["slot"] } },
+            "else": { "required": ["slot"] },
             "additionalProperties": false
         },
 
@@ -111,18 +181,29 @@
             "properties": {
                 "scheme": {
                     "type": "string",
-                    "enum": ["erc7201", "erc8042", "custom"]
+                    "enum": ["erc1967", "erc7201", "keccak256", "custom"]
+                },
+                "role": {
+                    "type": "string",
+                    "enum": ["implementation", "admin", "beacon"],
+                    "description": "Required for 'erc1967': which ERC-1967 slot this entry is. The slot is bytes32(uint256(keccak256(id)) - 1), with id 'eip1967.proxy.<role>'."
                 },
                 "namespaceId": {
                     "type": "string",
-                    "description": "Required for 'erc7201' and 'erc8042': the human-readable namespace id string the scheme hashes."
-                },
-                "formula": {
-                    "type": "string",
-                    "description": "Required for 'custom': free-text, non-machine-verified description of how 'slot' was computed."
+                    "description": "Required for 'erc7201' and 'keccak256': the namespace id string the scheme hashes. Whitespace is not allowed for 'erc7201'; 'keccak256' ids must be printable ASCII."
                 }
             },
             "required": ["scheme"],
+            "allOf": [
+                { "if": { "properties": { "scheme": { "const": "erc1967" } }, "required": ["scheme"] },
+                  "then": { "required": ["role"], "not": { "required": ["namespaceId"] } } },
+                { "if": { "properties": { "scheme": { "const": "erc7201" } }, "required": ["scheme"] },
+                  "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[^\\s]+$" } }, "not": { "required": ["role"] } } },
+                { "if": { "properties": { "scheme": { "const": "keccak256" } }, "required": ["scheme"] },
+                  "then": { "required": ["namespaceId"], "properties": { "namespaceId": { "pattern": "^[ -~]+$" } }, "not": { "required": ["role"] } } },
+                { "if": { "properties": { "scheme": { "const": "custom" } }, "required": ["scheme"] },
+                  "then": { "not": { "anyOf": [{ "required": ["role"] }, { "required": ["namespaceId"] }] } } }
+            ],
             "additionalProperties": false
         },
 
@@ -133,8 +214,20 @@
             "properties": {
                 "encoding": {
                     "type": "string",
-                    "enum": ["inplace", "inplace_struct", "inplace_array", "mapping", "dynamic_array", "bytes"],
-                    "description": "Storage encoding. 'inplace': primitive value type stored directly at its slot. 'inplace_struct': struct type with members. 'inplace_array': fixed-size array, stored in place, element type given by 'value'. 'mapping', 'dynamic_array', 'bytes': complex types requiring slot derivation per compiler.language."
+                    "enum": ["inplace", "inplace_struct", "inplace_array", "bitfield", "mapping", "dynamic_array", "bytes"],
+                    "description": "Storage encoding. 'inplace': primitive value type stored directly at its slot. 'inplace_struct': struct type with members. 'inplace_array': fixed-size array, stored in place, element type given by 'value'. 'bitfield': value whose bits or bit ranges are named by 'bitranges'. 'mapping', 'dynamic_array', 'bytes': complex types requiring slot derivation per compiler.language."
+                },
+                "decodeAs": {
+                    "type": "string",
+                    "enum": ["uint", "int", "address", "bool", "bytes", "string"],
+                    "description": "For inplace and bytes encodings: how the stored bytes are interpreted. For inplace, the width comes from numberOfBytes."
+                },
+                "enumValues": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "description": "For inplace types with decodeAs 'uint' only: names of an enumeration's members, in order of their value starting at 0."
                 },
                 "label": {
                     "type": "string",
@@ -142,6 +235,7 @@
                 },
                 "numberOfBytes": {
                     "type": "string",
+                    "pattern": "^[1-9][0-9]*$",
                     "description": "Number of bytes this type occupies in storage, as a decimal string."
                 },
                 "key": {
@@ -152,25 +246,133 @@
                     "type": "string",
                     "description": "For mapping, inplace_array and dynamic_array types: type identifier of the value/element type."
                 },
+                "length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "For inplace_array types only: number of elements. Valid indices are 0 to length - 1."
+                },
                 "members": {
                     "type": "array",
                     "description": "For inplace_struct types only: ordered list of struct member entries.",
                     "items": { "$ref": "#/$defs/storageEntry" }
+                },
+                "bitranges": {
+                    "type": "array",
+                    "description": "For bitfield types only: the named bits and bit ranges of the value. Bit indices count from the least significant bit; every index MUST be smaller than 8 * numberOfBytes, ranges MUST NOT overlap, and labels MUST be unique. These rules cannot be expressed in this schema and are checked by consumers.",
+                    "items": { "$ref": "#/$defs/bitrange" },
+                    "minItems": 1
                 }
             },
             "required": ["encoding", "label", "numberOfBytes"],
 
             "allOf": [
                 {
-                    "if": {
-                        "properties": {
-                            "encoding": { "enum": ["mapping", "inplace_array", "dynamic_array"] }
-                        },
-                        "required": ["encoding"]
-                    },
-                    "then": { "required": ["value"] }
+                    "if": { "properties": { "encoding": { "const": "mapping" } }, "required": ["encoding"] },
+                    "then": { "required": ["key"] },
+                    "else": { "not": { "required": ["key"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "enum": ["mapping", "inplace_array", "dynamic_array"] } }, "required": ["encoding"] },
+                    "then": { "required": ["value"] },
+                    "else": { "not": { "required": ["value"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "inplace_struct" } }, "required": ["encoding"] },
+                    "then": { "required": ["members"] },
+                    "else": { "not": { "required": ["members"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "bitfield" } }, "required": ["encoding"] },
+                    "then": { "required": ["bitranges"] },
+                    "else": { "not": { "required": ["bitranges"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "inplace_array" } }, "required": ["encoding"] },
+                    "then": { "required": ["length"] },
+                    "else": { "not": { "required": ["length"] } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "inplace" } }, "required": ["encoding"] },
+                    "then": { "required": ["decodeAs"], "properties": { "decodeAs": { "enum": ["uint", "int", "address", "bool", "bytes"] } } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "bytes" } }, "required": ["encoding"] },
+                    "then": { "required": ["decodeAs"], "properties": { "decodeAs": { "enum": ["string", "bytes"] } } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "not": { "enum": ["inplace", "bytes"] } } }, "required": ["encoding"] },
+                    "then": { "not": { "required": ["decodeAs"] } }
+                },
+                {
+                    "if": { "required": ["enumValues"] },
+                    "then": { "properties": { "decodeAs": { "const": "uint" } }, "required": ["decodeAs"] }
+                },
+                {
+                    "if": { "properties": { "decodeAs": { "const": "address" } }, "required": ["decodeAs"] },
+                    "then": { "properties": { "numberOfBytes": { "const": "20" } } }
+                },
+                {
+                    "if": { "properties": { "decodeAs": { "const": "bool" } }, "required": ["decodeAs"] },
+                    "then": { "properties": { "numberOfBytes": { "const": "1" } } }
+                },
+                {
+                    "if": { "properties": { "encoding": { "const": "inplace" }, "decodeAs": { "enum": ["uint", "int", "bytes"] } }, "required": ["encoding", "decodeAs"] },
+                    "then": { "properties": { "numberOfBytes": { "pattern": "^([1-9]|[12][0-9]|3[0-2])$" } } }
                 }
             ],
+            "additionalProperties": false
+        },
+
+        "bitrange": {
+            "title": "Bit range",
+            "type": "object",
+            "description": "A named bit or inclusive bit range of a bitfield value.",
+            "properties": {
+                "label": { "type": "string", "pattern": "^[^.]+$", "description": "Name of the range, used as its path segment. It MUST NOT contain '.'." },
+                "bit": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Index of a single bit, decoded as a boolean." },
+                "bits": {
+                    "type": "array",
+                    "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[hi, lo]: inclusive range of bit indices, decoded as an integer. hi MUST be bigger than lo. A single bit is described by 'bit'."
+                },
+                "type": { "type": "string", "description": "Identifier of an inplace type used to format the decoded value." },
+                "display": { "$ref": "#/$defs/displayAnnotation" }
+            },
+            "required": ["label", "type"],
+            "oneOf": [
+                { "required": ["bit"], "not": { "required": ["bits"] } },
+                { "required": ["bits"], "not": { "required": ["bit"] } }
+            ],
+            "additionalProperties": false
+        },
+
+        "jsonLogicOperand": {
+            "anyOf": [
+                { "$ref": "#/$defs/jsonLogic" },
+                { "type": ["string", "number", "boolean", "null"] }
+            ]
+        },
+
+        "jsonLogic": {
+            "title": "JSON Logic expression",
+            "type": "object",
+            "description": "An expression of the JSON Logic subset defined by the EIP: one operator with its operands.",
+            "properties": {
+                "==": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                "!=": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                ">": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                ">=": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                "<": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                "<=": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 2, "maxItems": 2 },
+                "!": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 1, "maxItems": 1 },
+                "and": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 1 },
+                "or": { "type": "array", "items": { "$ref": "#/$defs/jsonLogicOperand" }, "minItems": 1 },
+                "var": { "type": "string" }
+            },
+            "minProperties": 1,
+            "maxProperties": 1,
             "additionalProperties": false
         },
 
@@ -189,7 +391,7 @@
                 },
                 "keyFormats": {
                     "type": "array",
-                    "description": "Array of formatters applied to mapping keys or array indices before they are embedded in label. keyFormats[0] applies to {key[0]}/{index[0]}, and so on.",
+                    "description": "Array of formatters applied to mapping keys before they are embedded in label. keyFormats[0] applies to {key[0]}, and so on. Array indices are shown as plain decimal numbers.",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -217,7 +419,7 @@
                     "additionalProperties": true
                 },
                 "template": {
-                    "description": "Natural-language description of the change. Either a plain string or an ordered array of conditional entries evaluated with JSON Logic. Supports {label}, {oldValue}, and {newValue} placeholders.",
+                    "description": "Natural-language description of the change. Either a plain string or an ordered array of conditional entries evaluated with JSON Logic. Supports {label}, {oldValue}, {newValue}, {key[N]}, and {index[N]} placeholders.",
                     "oneOf": [
                         {
                             "type": "string"
@@ -228,12 +430,12 @@
                                 "type": "object",
                                 "properties": {
                                     "condition": {
-                                        "type": "object",
+                                        "$ref": "#/$defs/jsonLogic",
                                         "description": "JSON Logic expression evaluated against {oldValue, newValue, key, index}. Omit for an unconditional fallback entry."
                                     },
                                     "value": {
                                         "type": "string",
-                                        "description": "Template string with {label}, {oldValue}, {newValue} placeholders."
+                                        "description": "Template string with {label}, {oldValue}, {newValue}, {key[N]}, and {index[N]} placeholders."
                                     }
                                 },
                                 "required": ["value"],

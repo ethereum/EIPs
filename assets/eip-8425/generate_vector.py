@@ -13,7 +13,6 @@ def vector_witness():
     return encode_seed_witness(
         seed=bytes(range(16)), path="m/0'/1", chain_id=1, nonce=0,
         source=bytes.fromhex("11" * 20),
-        code_hash=bytes.fromhex("bc36789e7a1e281436464229828f817d6612f7b477d66591ff96a9e064bcc98a"),
     )
 
 

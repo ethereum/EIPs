@@ -24,6 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "yul-compiler"))
 
 from compile import Compiler, Parser                # noqa: E402
+from compile import compile_yul as compile_yul_     # noqa: E402
+from asm import Hand                                # noqa: E402
 
 TWIN = {x: 0xC0 + x for x in (0x01, 0x02, 0x03, 0x04, 0x06, 0x10, 0x11,
                               0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
@@ -51,8 +53,18 @@ class Compiler64(Compiler):
         return super().assemble()
 
 
+def compile_yul(src, mode="7979"):
+    """Compile a Yul-subset source text to EVM bytecode -- or assemble
+    a program written by hand (asm.py), which has both modes' text."""
+    if isinstance(src, Hand):
+        return src.code(mode)
+    return compile_yul_(src, mode)
+
+
 def compile_yul64(src, mode="7979"):
     """Compile a Yul-subset source text to EVM64 bytecode."""
+    if isinstance(src, Hand):
+        return src.code(mode, "64")
     return Compiler64(mode).program(Parser(src).parse())
 
 
@@ -84,6 +96,8 @@ class Compiler64Prefix(Compiler64):
 
 def compile_yul64_prefix(src, mode="7979"):
     """Compile a Yul-subset source text to prefix-encoded EVM64 bytecode."""
+    if isinstance(src, Hand):
+        return src.code(mode, "64p")
     return Compiler64Prefix(mode).program(Parser(src).parse())
 
 

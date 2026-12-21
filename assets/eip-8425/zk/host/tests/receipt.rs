@@ -12,8 +12,7 @@ fn bip32_request() -> [u8; REQUEST_BYTES] {
             "29379f45f515c494483298225d1b347f73d1babf",                         // account
             "0000000000000000",                                                 // nonce
             "1111111111111111111111111111111111111111",                         // source
-            "bc36789e7a1e281436464229828f817d6612f7b477d66591ff96a9e064bcc98a", // code hash
-            "a34052ff5d058c8e2a6bb8f638641423bdbff31fb29b2877f9d544abe75ce5b4", // tag
+            "7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4", // tag
         ),
         &mut request,
     )
@@ -30,11 +29,11 @@ fn public_seed_journal() {
     );
     assert_eq!(
         hex::encode(&output[20..52]),
-        "a34052ff5d058c8e2a6bb8f638641423bdbff31fb29b2877f9d544abe75ce5b4"
+        "7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4"
     );
     assert_eq!(
         hex::encode(&output[52..]),
-        "f16c3a4aca62304b9e922848a695fbbb4433020c161d5d7e18ce966da916c9ad"
+        "1ae6dba4f2a351f05a7145a3138abd1f3f1f307b49bd6ddf7cc8fc957a0e61c7"
     );
 }
 
@@ -62,7 +61,7 @@ fn generated_bip32_proof() {
     let proof = fs::read(vectors.join("bip32-vector-1-proof.bin")).unwrap();
     verify(&request, &proof).unwrap();
 
-    for offset in [0, 32, 52, 60, 80, 112] {
+    for offset in [0, 32, 52, 60, 80] {
         let mut changed = request;
         changed[offset] ^= 1;
         assert!(

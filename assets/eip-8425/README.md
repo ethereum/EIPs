@@ -1,6 +1,6 @@
 # EIP-8425 recovery proof
 
-Run these commands from `assets/eip-8425`. The [guest](zk/guest/src/main.rs) derives the account and binds the request to its seed. The [verifier](zk/host/src/lib.rs) checks the proof and the [state model](recovery.py) installs the authorized code.
+Run these commands from `assets/eip-8425`. The [guest](zk/guest/src/main.rs) derives the account and binds the request to its seed. The [state model](recovery.py) checks the delegate's eligibility and reconstructs the public request from the chain ID, target and frame header. If the [verifier](zk/host/src/lib.rs) accepts the proof, the model sets the recovered account's code to `0xef0101 || source`, where `source` is the authorized delegate address.
 
 ## Build and run fast tests
 
@@ -27,11 +27,11 @@ elf=zk/guest/elfs/eip8425-seed.elf
 test "$("$prover" image-id "$elf")" = "$(cat zk/image-id.hex)"
 ```
 
-ELF SHA-256 is `3ec52bf99ed042c6e9f5f80598bb609110eefc024d3387e665b2da628ee82aa6`. The [outer control ID list](zk/allowed-control-ids.hex) reproduces the [pinned recursion set](https://github.com/risc0/risc0/blob/22c5fb90522cb4d9427d4af6c05e747d20be2b7f/risc0/circuit/recursion/src/control_id.rs#L23-L51). The EIP specifies the [claim encoding](../../EIPS/eip-8425.md#proof-system). RISC Zero documents the [FRI parameters](https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkp/src/lib.rs) and [security assumptions](https://dev.risczero.com/api/3.0/security-model).
+ELF SHA-256 is `6a8c27d64128ab93129aaacc6350c5470a7d7b2ef658a327c64f66f452633c82`. The [outer control ID list](zk/allowed-control-ids.hex) reproduces the [pinned recursion set](https://github.com/risc0/risc0/blob/22c5fb90522cb4d9427d4af6c05e747d20be2b7f/risc0/circuit/recursion/src/control_id.rs#L23-L51). The EIP specifies the [claim encoding](../../EIPS/eip-8425.md#proof-system). RISC Zero documents the [FRI parameters](https://github.com/risc0/risc0/blob/v3.1.0/risc0/zkp/src/lib.rs) and [security assumptions](https://dev.risczero.com/api/3.0/security-model).
 
 ## Full proof tests
 
-Install `r0vm` with `rzup install r0vm 3.1.0` and put it on `PATH` or set `RISC0_SERVER_PATH` to its executable. The generator uses the 16-byte seed and path `m/0'/1` from BIP-32 test vector 1 to produce the 144-byte request and 222,668-byte proof for the [public test case](../../EIPS/eip-8425.md#test-cases).
+Install `r0vm` with `rzup install r0vm 3.1.0` and put it on `PATH` or set `RISC0_SERVER_PATH` to its executable. The generator uses the 16-byte seed and path `m/0'/1` from BIP-32 test vector 1 to produce the 112-byte request and 222,668-byte proof for the [public test case](../../EIPS/eip-8425.md#test-cases).
 
 ```sh
 python3 generate_vector.py &&
@@ -48,7 +48,7 @@ The EIP reports [prover measurements](../../EIPS/eip-8425.md#prover-measurements
 
 ## Assemble the recovery frame
 
-The example below uses the locally generated BIP-32 test vector 1. The sponsor checks the chain ID and target, approves payment in an earlier frame and inserts the decoded recovery frame last in the EIP-8141 transaction.
+The example below uses the locally generated BIP-32 test vector 1. The public request encodes `be32(chain_id) || target || be8(nonce) || source || tag`. The sponsor checks the chain ID and target, approves payment in an earlier frame and inserts the decoded recovery frame last in the EIP-8141 transaction.
 
 ```sh
 python3 -m pip install 'rlp==4.1.0'
@@ -58,10 +58,11 @@ import rlp
 
 request = Path("zk/vectors/bip32-vector-1-request.bin").read_bytes()
 proof = Path("zk/vectors/bip32-vector-1-proof.bin").read_bytes()
-assert len(request) == 144 and int.from_bytes(request[:32], "big") == 1
+assert len(request) == 112 and int.from_bytes(request[:32], "big") == 1
 target = request[32:52]
 assert target.hex() == "29379f45f515c494483298225d1b347f73d1babf"
-frame = [7, 0, target, [2_100_000, 183_600], 0, request[52:] + proof]
+state_gas = (120 + 23) * 1_530  # New account and its first delegation at the draft's state-byte price.
+frame = [8, 0, target, [2_100_000, state_gas], 0, request[52:] + proof]
 Path("recover-frame.rlp").write_bytes(rlp.encode(frame))
 PY
 ```

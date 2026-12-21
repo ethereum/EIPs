@@ -39,8 +39,8 @@ ENTRY = "calldest"    # destination must be a CALLDEST
 def validate(code, start=0, stack_limit=STACK_LIMIT):
     """True iff the code from `start` satisfies the five constraints of
     EIP-8337 validation, with this EIP's tables: valid opcodes, proven
-    destinations, one static stack offset per instruction, framed
-    returns, and no underflow."""
+    destinations, one static stack offset per instruction, an address
+    for every return, and no underflow."""
     if len(code) <= start:
         return False
 
@@ -190,17 +190,17 @@ def validate(code, start=0, stack_limit=STACK_LIMIT):
             value = push_value(code, pc) if PUSH0 <= op <= PUSH32 else None
             work_items.append((nxt, offset, entry, value))
 
-    # Constraint 5, framing: the top level is unframed, and so is every
-    # entry that an unframed entry jumps or falls into; no unframed entry
-    # may contain a RETURNSUB.
-    unframed = {OUTER}
+    # Constraint 5, the return stack: the top level is a top-level entry,
+    # and so is every entry that a top-level entry jumps or falls into;
+    # no top-level entry may contain a RETURNSUB.
+    top_level = {OUTER}
     work = [OUTER]
     while work:
         for e in jump_children[work.pop()]:
-            if e not in unframed:
-                unframed.add(e)
+            if e not in top_level:
+                top_level.add(e)
                 work.append(e)
-    if unframed & returning:
+    if top_level & returning:
         return False
 
     # The demand checking: a subroutine's demand for caller items, less the

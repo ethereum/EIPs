@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: CC0-1.0
 
-const CONTEXT_BYTES: usize = 32 + 8 + 20 + 32;
+pub const CONTEXT_BYTES: usize = 32 + 8 + 20;
 pub const MAX_BYTES: usize = 2 + 64 + 4 * u8::MAX as usize + CONTEXT_BYTES;
 
 /// Decode the seed, big-endian child indices and request fields shared by the guest and prover.
