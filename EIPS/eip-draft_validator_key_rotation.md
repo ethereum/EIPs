@@ -398,7 +398,7 @@ The Izar specification does not yet define how an indexed attestation proves the
 * The signature of each attester is valid if `is_valid_slashing_signature` accepts it for that attester and the signing root of the attestation data.
 * The key is chosen for each attester and each attestation separately. The two attestations of a slashing MAY be signed with different keys of the same attester.
 * An indexed attestation that carries one signature per attester needs nothing more.
-* An indexed attestation that carries an aggregate proof MUST also carry, for each attester, a bit that is set if the proof was made for the new key of a record. The proof is verified against the last key of `get_slashing_pubkeys(state, index)` for an attester whose bit is set, and against the first key otherwise. Unlike a position in that list, the bit stays valid when a record is added or removed.
+* An indexed attestation that carries an aggregate proof MUST also carry, for each attester, the position in `get_slashing_pubkeys(state, index)` of the key that the proof was made for. The proof MUST bind the keys themselves, not their positions. Positions change when a record is added or removed, so whoever includes the evidence sets them against the state that includes it.
 
 #### Deposits and other requests
 
@@ -547,6 +547,7 @@ For the validator of the first schedule:
 | Block of a slot of epoch 1,007 | Verified against `K1` |
 | Slashing while the state holds the record, from slot 32,010 to the end of epoch 5,102 | A signature by `K0` or by `K1` is evidence |
 | Slashing from epoch 5,103 | Only a signature by `K1` is evidence |
+| Slashing signed by `K1`, after a later rotation to `K2` is recorded | Still evidence, with its position set against the including state |
 | Deposit for `K0` or `K1` applied while the state holds the record | Tops up the validator |
 | Deposit for `K0` still pending at the end of epoch 5,102 | Moved to `K1` as the record is removed, so it tops up the validator, and only `K1` is evidence from epoch 5,103 |
 | Another rotation request for the validator | Ignored until epoch 5,103 |
