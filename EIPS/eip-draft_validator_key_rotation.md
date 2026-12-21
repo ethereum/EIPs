@@ -341,8 +341,9 @@ def process_key_rotations(state: BeaconState) -> None:
             validator.pubkey = rotation.pubkey
             validator.vrf_root = rotation.vrf_root
         elif next_epoch >= rotation.epoch + PREVIOUS_KEY_RETENTION_EPOCHS:
-            # The previous key is no longer needed
-            continue
+            # The previous key is no longer needed once no pending deposit names it
+            if not is_pending_validator(state.pending_deposits, rotation.previous_pubkey):
+                continue
         rotations.append(rotation)
     state.key_rotations = KeyRotations(data=rotations)
 ```
@@ -481,7 +482,7 @@ A rotation could also carry a signature of the new key by the previous one. Slas
 
 This EIP changes consensus rules and requires a hard fork of both layers. The validator registration contract of EIP-8483 stays in use after the migration. Registrations that were queued for the migration and are dequeued after it name BLS public keys and are ignored.
 
-A validator's public key is no longer permanent, while its index is. Software that identifies a validator by its key has to follow rotations. This includes indexers, staking contracts that store keys, and tools that send deposits or execution layer requests, which have to name the current key. A deposit for a previous key tops up its validator only while the record of the rotation is in the state.
+A validator's public key is no longer permanent, while its index is. Software that identifies a validator by its key has to follow rotations. This includes indexers, staking contracts that store keys, and tools that send deposits or execution layer requests, which have to name the current key. A deposit for a previous key tops up its validator only if it is requested while the record of the rotation is in the state, which stays until no pending deposit names that key.
 
 Signing protection data is keyed by public key, in the interchange formats of EIP-3076 and [EIP-8559](./eip-8559.md) as well. A client that treats a new key as a new validator starts it with an empty history. Clients have to carry the history of blocks and attestations over to the new key.
 
@@ -544,6 +545,7 @@ For the validator of the first schedule:
 | Slashing while the state holds the record, from slot 32,010 to the end of epoch 5,102 | A signature by `K0` or by `K1` is evidence |
 | Slashing from epoch 5,103 | Only a signature by `K1` is evidence |
 | Deposit for `K0` or `K1` applied while the state holds the record | Tops up the validator |
+| Deposit for `K0` still pending at the end of epoch 5,102 | The record stays until the deposit is applied, and it tops up the validator |
 | Another rotation request for the validator | Ignored until epoch 5,103 |
 
 ## Security Considerations
@@ -556,7 +558,7 @@ Two conflicting checkpoints can both be finalized only if validators with a thir
 2. A rotation whose request is on one chain only was requested after the split. That chain schedules it only once it has a finalized checkpoint at or after the request, so not before it finalizes `A` or `B`, and for an epoch at least `1 + MAX_SEED_LOOKAHEAD` later. No vote of step 1 was signed with the new key of such a rotation.
 3. Each vote of step 1 was therefore signed with a key that its signer held at the split, or with the new key of a rotation whose request is older than the split.
 4. On each chain, a key that a validator held at the split is its registry key until a rotation takes effect there, and then the `previous_pubkey` of the record of that rotation. The new key of a rotation whose request is older than the split is in a record on both chains, and then in the registry. In all these cases `get_slashing_pubkeys` returns the key.
-5. A key of step 4 stops being a slashing key on a chain only when the record that holds it as `previous_pubkey` is removed, `PREVIOUS_KEY_RETENTION_EPOCHS` after a rotation that took effect after the split. Evidence made of the votes of step 1 can therefore be included on either chain until at least `PREVIOUS_KEY_RETENTION_EPOCHS` after the split.
+5. A key of step 4 stops being a slashing key on a chain only when the record that holds it as `previous_pubkey` is removed, at least `PREVIOUS_KEY_RETENTION_EPOCHS` after a rotation that took effect after the split. Evidence made of the votes of step 1 can therefore be included on either chain until at least `PREVIOUS_KEY_RETENTION_EPOCHS` after the split.
 
 `PREVIOUS_KEY_RETENTION_EPOCHS` is longer than the weak subjectivity period, so a rotation removes no stake from the reach of slashing within that period, and the period does not change. The argument assumes that both chains apply this EIP. It has not been verified mechanically.
 
@@ -608,7 +610,7 @@ A request keeps its turn in the queue while it waits for finality. Rotations who
 
 ### State growth
 
-The state holds at most one record of 152 bytes per validator, from the validator's request until 4,096 epochs after its rotation takes effect. A request pays the fee of EIP-8483 whether or not the consensus layer accepts it.
+The state holds at most one record of 152 bytes per validator, from the validator's request until 4,096 epochs after its rotation takes effect, or later while a pending deposit names its previous key. A request pays the fee of EIP-8483 whether or not the consensus layer accepts it.
 
 ## Copyright
 
