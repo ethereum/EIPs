@@ -3,7 +3,7 @@ eip: TBD
 title: Native Authenticator EOAs and Delegation
 description: Derive EOAs from any stateless authenticator with zero initial code, plus an 0xef0101 designator for rotation and code delegation
 author: Chris Hunter (@chunter-cb) <chris.hunter@coinbase.com>
-discussions-to: TBD
+discussions-to: https://ethereum-magicians.org/t/eip-native-authenticator-eoas-and-delegation/30876
 status: Draft
 type: Standards Track
 category: Core
