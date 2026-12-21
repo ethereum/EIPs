@@ -361,7 +361,7 @@ A signature of the validator at `index` over a message of the epoch `epoch` MUST
 
 `process_key_rotations` writes a new key and VRF root into the registry at the start of their first epoch. Functions that verify a message of the current slot against `state.validators[index].pubkey`, such as `verify_block_signature`, need no change, and neither does `is_valid_vrf_proof`.
 
-A signature in a proposer slashing or an attester slashing is valid if `is_valid_slashing_signature` accepts it for its signer, whatever the epoch of the signed message.
+A signature in a proposer slashing or an attester slashing is valid if `is_valid_slashing_signature` accepts it for its signer, whatever the epoch of the signed message. Only slashing evidence accepts both keys of a record. An attestation outside a slashing MUST be verified against `get_signing_pubkey` alone, even where it shares a helper such as `is_valid_indexed_attestation` with slashings.
 
 ##### Modified `process_proposer_slashing`
 
@@ -544,6 +544,7 @@ For the validator of the first schedule:
 | Case | Result |
 | - | - |
 | Attestation with target epoch 1,006, in a state that holds the record | Verified against `K0` |
+| Attestation with target epoch 1,007 signed by `K0` | Invalid as an attestation, but slashing evidence until the end of epoch 5,102 |
 | Block of a slot of epoch 1,007 | Verified against `K1` |
 | Block of epoch 1,008 in gossip, whose parent is from epoch 1,002 | Verified against `K1`, with the parent's state advanced to the block's slot |
 | Slashing while the state holds the record, from slot 32,010 to the end of epoch 5,102 | A signature by `K0` or by `K1` is evidence |
