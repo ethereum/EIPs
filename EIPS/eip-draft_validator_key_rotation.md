@@ -568,7 +568,7 @@ Whoever controls the execution address of a validator can replace its signing ke
 
 This matters most for pooled stake, where the execution address is a contract and separate operators hold the signing keys. A fault in such a contract, or a takeover of whoever governs it, would hand over votes and not only funds.
 
-Rotations are therefore rate limited by `get_key_rotation_churn_limit`. At 42.3 million ETH of stake, rotations cannot replace the signer of a third of the stake in less than 97 days, counted from the first request, and requests are visible in the beacon state from the block that processes them. An attacker who also fills the consolidation queue needs about half that time. Before this EIP the same takeover needs the 97 days of the consolidation queue alone, so this EIP halves that margin and does not remove it.
+Rotations are therefore rate limited by `get_key_rotation_churn_limit`. At 42.3 million ETH of stake, rotations cannot replace the signer of a third of the stake in less than 97 days, counted from the first request, and requests are visible in the beacon state from the block that processes them. An attacker who also fills the consolidation queue needs about half that time. The rotation churn is charged with the balance that a validator has when it requests a rotation. Balance that it gains before the switch comes from deposits, which add stake rather than hand it over, or from consolidations, which that bound already counts. Before this EIP the same takeover needs the 97 days of the consolidation queue alone, so this EIP halves that margin and does not remove it.
 
 ### A full rotation queue
 
