@@ -40,7 +40,7 @@ contract DefaultAccount {
 
     bytes4 private constant SET_DELEGATE = bytes4(keccak256("setDelegate(address)"));
     bytes4 private constant REGISTER = bytes4(keccak256("register(bytes)"));
-    bytes4 private constant VOUCH = bytes4(keccak256("vouch(bytes32,bytes32)"));
+    bytes4 private constant VOUCH = bytes4(keccak256("vouch(bytes32,bytes32,bytes)"));
     bytes4 private constant SUPPORTS_INTERFACE = 0x01ffc9a7;
     bytes4 private constant IS_VALID_SIGNATURE = 0x1626ba7e;
     bytes4 private constant ON_ERC721_RECEIVED = 0x150b7a02;
@@ -52,6 +52,7 @@ contract DefaultAccount {
     bytes32 private constant EIP712_DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 private constant MESSAGE_TYPEHASH = keccak256("AccountMessage(bytes32 hash)");
+    bytes32 private constant VOUCH_TYPEHASH = keccak256("Vouch(bytes32 key,bytes32 value)");
     bytes32 private constant DOMAIN_NAME_HASH = keccak256("LeanAccount");
     bytes32 private constant DOMAIN_VERSION_HASH = keccak256("1");
 
@@ -125,10 +126,21 @@ contract DefaultAccount {
         _run(abi.encodePacked(OP_SETSELFDELEGATE, uint256(uint160(delegate))));
     }
 
-    /// @dev `data` is `selector || key (32) || value (32)`.
+    /// @dev `data` is the ABI encoding of `vouch(bytes32 key, bytes32 value, bytes keyData)`. The account's own
+    ///      `SENDER` frame needs the keys to have signed the transaction. Any other caller, such as a relayer,
+    ///      needs a `PROOF` frame in which the keys signed this vouch.
     function _vouch(bytes calldata data) private {
-        require(msg.sender == address(this) && data.length == 68);
-        _run(abi.encodePacked(OP_VOUCH, data[4:]));
+        require(data.length >= 132 && uint256(bytes32(data[68:])) == 0x60);
+        uint256 length = uint256(bytes32(data[100:]));
+        require(length <= data.length - 132);
+        bytes32 key = bytes32(data[4:]);
+        bytes32 value = bytes32(data[36:]);
+
+        bytes32 message = msg.sender == address(this)
+            ? bytes32(0)
+            : _typedDataHash(keccak256(abi.encode(VOUCH_TYPEHASH, key, value)));
+        require(_isAuthorized(data[132:132 + length], message));
+        _run(abi.encodePacked(OP_VOUCH, key, value));
     }
 
     function _register(bytes calldata keyData) private {
@@ -164,10 +176,15 @@ contract DefaultAccount {
     }
 
     function _messageHash(bytes32 hash) private view returns (bytes32) {
+        return _typedDataHash(keccak256(abi.encode(MESSAGE_TYPEHASH, hash)));
+    }
+
+    /// @dev The EIP-712 digest of a struct hash, in the domain of this account.
+    function _typedDataHash(bytes32 structHash) private view returns (bytes32) {
         bytes32 domain = keccak256(
             abi.encode(EIP712_DOMAIN_TYPEHASH, DOMAIN_NAME_HASH, DOMAIN_VERSION_HASH, block.chainid, address(this))
         );
-        return keccak256(abi.encodePacked(hex"1901", domain, keccak256(abi.encode(MESSAGE_TYPEHASH, hash))));
+        return keccak256(abi.encodePacked(hex"1901", domain, structHash));
     }
 
     // ---- Keys ----
