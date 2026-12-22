@@ -8,7 +8,8 @@
 ///   3  HASCLAIM(verifier, claim)       verifier (32) || claim
 ///   4  APPROVE(scope)                  scope (32)
 ///   5  SETSELFDELEGATE(delegate)       delegate (32)
-/// Operations 1 to 3 return one word. Operations 4 and 5 end the call and return nothing.
+///   6  VOUCH(key, value)               key (32) || value (32)
+/// Operations 1 to 3 return one word. Operations 4 to 6 return nothing.
 object "FrameHelper" {
     code {
         datacopy(0, dataoffset("runtime"), datasize("runtime"))
@@ -29,6 +30,11 @@ object "FrameHelper" {
             // The top of the stack is the first input: APPROVE(offset = 0, length = 0, scope = a).
             case 4 { verbatim_3i_0o(hex"aa", 0, 0, a) }
             case 5 { verbatim_1i_0o(hex"a7", a) }
+            // The top of the stack is the first input: VOUCH(key = a, value = calldataload(33)).
+            case 6 {
+                verbatim_2i_0o(hex"a5", a, calldataload(33))
+                return(0, 0)
+            }
             default { revert(0, 0) }
             return(0, 32)
         }

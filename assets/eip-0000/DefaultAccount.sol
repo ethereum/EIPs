@@ -36,9 +36,11 @@ contract DefaultAccount {
     uint8 private constant OP_HASCLAIM = 3;
     uint8 private constant OP_APPROVE = 4;
     uint8 private constant OP_SETSELFDELEGATE = 5;
+    uint8 private constant OP_VOUCH = 6;
 
     bytes4 private constant SET_DELEGATE = bytes4(keccak256("setDelegate(address)"));
     bytes4 private constant REGISTER = bytes4(keccak256("register(bytes)"));
+    bytes4 private constant VOUCH = bytes4(keccak256("vouch(bytes32,bytes32)"));
     bytes4 private constant SUPPORTS_INTERFACE = 0x01ffc9a7;
     bytes4 private constant IS_VALID_SIGNATURE = 0x1626ba7e;
     bytes4 private constant ON_ERC721_RECEIVED = 0x150b7a02;
@@ -86,6 +88,10 @@ contract DefaultAccount {
             _register(data[4:]);
             return "";
         }
+        if (selector == VOUCH) {
+            _vouch(data);
+            return "";
+        }
         if (selector == SUPPORTS_INTERFACE) {
             require(data.length >= 36);
             bytes4 id = bytes4(data[4:]);
@@ -117,6 +123,12 @@ contract DefaultAccount {
         // An `0xef0100` delegation must not disable the ECDSA key here, since no other key may be registered.
         require(address(this).codehash == INDICATOR_HASH);
         _run(abi.encodePacked(OP_SETSELFDELEGATE, uint256(uint160(delegate))));
+    }
+
+    /// @dev `data` is `selector || key (32) || value (32)`.
+    function _vouch(bytes calldata data) private {
+        require(msg.sender == address(this) && data.length == 68);
+        _run(abi.encodePacked(OP_VOUCH, data[4:]));
     }
 
     function _register(bytes calldata keyData) private {
