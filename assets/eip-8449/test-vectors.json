@@ -345,7 +345,7 @@
     },
     {
       "name": "slot-length-change",
-      "description": "Timestamps 12 seconds apart and then 8, as across a fork that shortens the slot (EIP-8198): the EL checks only that timestamps increase, not their spacing.",
+      "description": "Timestamps 12 seconds apart and then 8, as across a fork that shortens the slot: the EL checks only that timestamps increase, not their spacing.",
       "request": {
         "jsonrpc": "2.0",
         "id": 1,

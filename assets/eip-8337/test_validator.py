@@ -12,6 +12,7 @@ from test_overflow import TESTS
 
 # Rejected only for overflow by the bounds-proving validator.
 OVERFLOW_ONLY = {
+    "demand 16, at the limit",
     "17 pushes overflow",
     "sub high amplified, 2 calls",
     "call chain depth 17",

@@ -39,8 +39,8 @@ fn prove(elf_path: &str, request_path: &str, proof_path: &str) -> Result<()> {
     let mut request = [0u8; REQUEST_BYTES];
     request[..32].copy_from_slice(&context[..32]); // chain
     request[32..52].copy_from_slice(&output[..20]); // derived account
-    request[52..112].copy_from_slice(&context[32..]); // nonce, source, code hash
-    request[112..].copy_from_slice(&output[20..52]); // authorization tag
+    request[52..80].copy_from_slice(&context[32..]); // nonce, delegate address
+    request[80..].copy_from_slice(&output[20..52]); // authorization tag
     ensure!(
         journal(&request).as_slice() == output,
         "request/journal mismatch"
@@ -63,7 +63,7 @@ fn verify_files(request_path: &str, proof_path: &str) -> Result<ExitCode> {
     let verdict = request
         .as_slice()
         .try_into()
-        .context("expected a 144-byte request")
+        .with_context(|| format!("expected a {REQUEST_BYTES}-byte request"))
         .and_then(|request| verify(request, &proof));
     match verdict {
         Ok(()) => Ok(ExitCode::SUCCESS),
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn witness_lengths_are_exact() {
         let mut input = vec![16, 0];
-        input.extend([0; 16 + 92]);
+        input.extend([0; 16 + witness::CONTEXT_BYTES]);
         let (seed, path, _) = witness::decode(&input).unwrap();
         assert_eq!(seed.len(), 16);
         assert!(path.is_empty());
@@ -109,7 +109,7 @@ mod tests {
         assert!(witness::decode(&input).is_none());
         for len in [0, 15, 65] {
             let mut invalid = vec![len, 0];
-            invalid.resize(2 + usize::from(len) + 92, 0);
+            invalid.resize(2 + usize::from(len) + witness::CONTEXT_BYTES, 0);
             assert!(witness::decode(&invalid).is_none());
         }
 

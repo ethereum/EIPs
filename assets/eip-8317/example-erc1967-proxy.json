@@ -1,0 +1,47 @@
+{
+    "$schema": "./storage-layout.schema.json",
+
+    "$comment": "Excerpt showing only the ERC-1967 slots of a proxy. A complete file also describes every variable of the implementation. The slots are omitted: consumers compute them from 'role'. There is no compiler output for these slots, so the file is declared manually. A placeholder code hash is used in 'context'; replace it with the hash of the proxy's code.",
+
+    "compiler": {
+        "language": "manual"
+    },
+
+    "context": {
+        "codeHashes": ["0x0000000000000000000000000000000000000000000000000000000000000003"]
+    },
+
+    "storage": [
+        {
+            "label": "implementation",
+            "type": "t_address",
+            "baseSlotDerivation": { "scheme": "erc1967", "role": "implementation" },
+            "display": {
+                "label": "Implementation",
+                "description": "The contract that this proxy delegates calls to.",
+                "format": "addressName",
+                "template": "Implementation changed from {oldValue} to {newValue}"
+            }
+        },
+        {
+            "label": "admin",
+            "type": "t_address",
+            "baseSlotDerivation": { "scheme": "erc1967", "role": "admin" },
+            "display": {
+                "label": "Proxy admin",
+                "description": "The account allowed to upgrade this proxy.",
+                "format": "addressName",
+                "template": "Proxy admin changed from {oldValue} to {newValue}"
+            }
+        }
+    ],
+
+    "types": {
+        "t_address": {
+            "encoding": "inplace",
+            "decodeAs": "address",
+            "label": "address",
+            "numberOfBytes": "20"
+        }
+    }
+}
