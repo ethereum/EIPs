@@ -2,24 +2,25 @@
 pragma solidity 0.8.30;
 
 interface IKeystore {
-    struct Signer {
-        bytes32 id;
-        bytes12 config;
-        address authenticator;
-    }
-
-    function authenticate(address account, bytes32 hash, bytes calldata signature)
+    function authenticate(address account, bytes32 hash, bytes calldata auth)
         external
         view
         returns (bytes32 id, bytes12 config);
-    function signer(address account, bytes32 id) external view returns (bytes12 config, address authenticator);
-    function setSigners(Signer[] calldata list) external;
+    function authenticateTransaction(address account, bytes calldata auth)
+        external
+        view
+        returns (bytes32 id, bytes12 config);
+    function addSigner(bytes32 id, bytes12 config, address authenticator) external;
+}
+
+interface IAuthenticator {
+    function authenticateTransaction(bytes calldata data) external view returns (bytes32 id);
 }
 
 /// @notice Reference implementation of the default account contract. Accounts run it through the delegation
 ///         `0xef0101 || address(DefaultAccount)`, so `address(this)` is the account.
 /// @dev Solidity cannot emit the frame instructions or `SETSELFDELEGATE`, so they run in `FrameHelper.yul`.
-///      All calls enter through `fallback`: the data of a `VERIFY` frame has no selector, and a key could
+///      All calls enter through `fallback`: the data of a `VERIFY` frame has no selector, and it could
 ///      otherwise collide with one. Every failure reverts with empty return data.
 contract DefaultAccount {
     address private constant ENTRY_POINT = address(0xaa);
@@ -33,10 +34,9 @@ contract DefaultAccount {
     // Operations of `FrameHelper.yul`.
     uint8 private constant OP_TXPARAM = 1;
     uint8 private constant OP_FRAMEPARAM = 2;
-    uint8 private constant OP_HASCLAIM = 3;
-    uint8 private constant OP_APPROVE = 4;
-    uint8 private constant OP_SETSELFDELEGATE = 5;
-    uint8 private constant OP_VOUCH = 6;
+    uint8 private constant OP_APPROVE = 3;
+    uint8 private constant OP_SETSELFDELEGATE = 4;
+    uint8 private constant OP_VOUCH = 5;
 
     bytes4 private constant SET_DELEGATE = bytes4(keccak256("setDelegate(address)"));
     bytes4 private constant REGISTER = bytes4(keccak256("register(bytes)"));
@@ -111,8 +111,8 @@ contract DefaultAccount {
 
     // ---- State-changing operations ----
 
-    function _verify(bytes calldata keyData, uint256 scope) private {
-        require(_isAuthorized(keyData, 0));
+    function _verify(bytes calldata auth, uint256 scope) private {
+        require(_signedTransaction(auth));
         _run(abi.encodePacked(OP_APPROVE, scope));
     }
 
@@ -126,32 +126,38 @@ contract DefaultAccount {
         _run(abi.encodePacked(OP_SETSELFDELEGATE, uint256(uint160(delegate))));
     }
 
-    /// @dev `data` is the ABI encoding of `vouch(bytes32 key, bytes32 value, bytes keyData)`. The account's own
-    ///      `SENDER` frame needs the keys to have signed the transaction. Any other caller, such as a relayer,
-    ///      needs a `PROOF` frame in which the keys signed this vouch.
+    /// @dev `data` is the ABI encoding of `vouch(bytes32 key, bytes32 value, bytes auth)`. The account's own
+    ///      `SENDER` frame needs a key that signed the transaction. Any other caller, such as a relayer,
+    ///      needs a key that signed this vouch.
     function _vouch(bytes calldata data) private {
         require(data.length >= 132 && uint256(bytes32(data[68:])) == 0x60);
         uint256 length = uint256(bytes32(data[100:]));
         require(length <= data.length - 132);
         bytes32 key = bytes32(data[4:]);
         bytes32 value = bytes32(data[36:]);
+        bytes calldata auth = data[132:132 + length];
 
-        bytes32 message = msg.sender == address(this)
-            ? bytes32(0)
-            : _typedDataHash(keccak256(abi.encode(VOUCH_TYPEHASH, key, value)));
-        require(_isAuthorized(data[132:132 + length], message));
+        require(
+            msg.sender == address(this)
+                ? _signedTransaction(auth)
+                : _signedMessage(_typedDataHash(keccak256(abi.encode(VOUCH_TYPEHASH, key, value))), auth)
+        );
         _run(abi.encodePacked(OP_VOUCH, key, value));
     }
 
-    function _register(bytes calldata keyData) private {
-        require(msg.sender == address(this));
-        (bytes32 id, address authenticator) = _parseKey(keyData);
-        require(id != 0);
-        IKeystore.Signer[] memory list = new IKeystore.Signer[](1);
-        list[0] = IKeystore.Signer(id, 0, authenticator);
-        (bool ok,) = KEYSTORE.call(abi.encodeCall(IKeystore.setSigners, (list)));
-        require(ok);
-        require(_isAuthorized(keyData, 0));
+    /// @dev Adds the key that `auth` names, which must have signed the transaction. Other rows stay.
+    function _register(bytes calldata auth) private {
+        require(msg.sender == address(this) && auth.length >= 20);
+        // The account may have written the row before it moved to this code.
+        if (_signedTransaction(auth)) return;
+
+        address authenticator = address(bytes20(auth));
+        (bool ok, bytes memory result) =
+            authenticator.staticcall(abi.encodeCall(IAuthenticator.authenticateTransaction, (auth[20:])));
+        require(ok && result.length == 32);
+        // The keystore reverts for a zero id, which means that no key signed.
+        (ok,) = KEYSTORE.call(abi.encodeCall(IKeystore.addSigner, (abi.decode(result, (bytes32)), 0, authenticator)));
+        require(ok && _signedTransaction(auth));
     }
 
     // ---- ERC-1271 ----
@@ -161,18 +167,7 @@ contract DefaultAccount {
         require(data.length >= 100 && uint256(bytes32(data[36:])) == 0x40);
         uint256 length = uint256(bytes32(data[68:]));
         require(length <= data.length - 100);
-        bytes calldata signature = data[100:100 + length];
-        if (length < 20) return false;
-
-        bytes32 message = _messageHash(bytes32(data[4:]));
-        // Twenty zero bytes: the signatures are in the `PROOF` frames of this transaction.
-        if (bytes20(signature) == 0) return _isAuthorized(signature[20:], message);
-
-        (bool ok, bytes memory result) =
-            KEYSTORE.staticcall(abi.encodeCall(IKeystore.authenticate, (address(this), message, signature)));
-        if (!ok || result.length != 64) return false;
-        (bytes32 id, bytes32 config) = abi.decode(result, (bytes32, bytes32));
-        return id != 0 && config == 0;
+        return _signedMessage(_messageHash(bytes32(data[4:])), data[100:100 + length]);
     }
 
     function _messageHash(bytes32 hash) private view returns (bytes32) {
@@ -189,52 +184,22 @@ contract DefaultAccount {
 
     // ---- Keys ----
 
-    /// @dev True if the account holds the row of `keyData` and the transaction proves that every key in it
-    ///      signed `message`. A zero `message` stands for the signature hash.
-    function _isAuthorized(bytes calldata keyData, bytes32 message) private view returns (bool) {
-        (bytes32 id, address authenticator) = _parseKey(keyData);
-        if (id == 0) return false;
+    /// @dev True if a full key of the account signed the current transaction.
+    function _signedTransaction(bytes calldata auth) private view returns (bool) {
+        return _isFullKey(abi.encodeCall(IKeystore.authenticateTransaction, (address(this), auth)));
+    }
 
-        (bool ok, bytes memory result) = KEYSTORE.staticcall(abi.encodeCall(IKeystore.signer, (address(this), id)));
+    /// @dev True if a full key of the account signed `hash`.
+    function _signedMessage(bytes32 hash, bytes calldata auth) private view returns (bool) {
+        return _isFullKey(abi.encodeCall(IKeystore.authenticate, (address(this), hash, auth)));
+    }
+
+    /// @dev Asks the keystore which key signed. A nonzero `id` with a zero `config` is a full key.
+    function _isFullKey(bytes memory question) private view returns (bool) {
+        (bool ok, bytes memory result) = KEYSTORE.staticcall(question);
         if (!ok || result.length != 64) return false;
-        (bytes32 config, bytes32 rowAuthenticator) = abi.decode(result, (bytes32, bytes32));
-        if (config != 0 || rowAuthenticator != bytes32(uint256(uint160(authenticator)))) return false;
-
-        for (uint256 at = 20; at < keyData.length;) {
-            uint256 end = at + 22 + uint8(keyData[at + 20]);
-            if (!_hasClaim(address(bytes20(keyData[at:])), keyData[at + 20:end], message)) return false;
-            at = end;
-        }
-        return true;
-    }
-
-    /// @dev `lengthsAndKey` is `k (1) || m (1) || key (k)`. A message longer than 32 bytes is padded with zeros.
-    function _hasClaim(address verifier, bytes calldata lengthsAndKey, bytes32 message) private view returns (bool) {
-        bytes memory padding = new bytes(uint8(lengthsAndKey[1]) - 32);
-        return _read(
-            abi.encodePacked(OP_HASCLAIM, uint256(uint160(verifier)), lengthsAndKey, message, padding)
-        ) == 1;
-    }
-
-    /// @dev `keyData` is `authenticator || entry || entry || ...`, with
-    ///      `entry = verifier (20) || k (1) || m (1) || key (k)`. Returns a zero `id` if it does not parse.
-    function _parseKey(bytes calldata keyData) private pure returns (bytes32 id, address authenticator) {
-        if (keyData.length <= 20) return (0, address(0));
-        authenticator = address(bytes20(keyData));
-        if (authenticator == address(0)) return (0, address(0));
-
-        for (uint256 at = 20; at < keyData.length;) {
-            if (at + 22 > keyData.length) return (0, address(0));
-            uint256 k = uint8(keyData[at + 20]);
-            uint256 m = uint8(keyData[at + 21]);
-            if (k < 32 || k > 64 || (m != 32 && m != 40)) return (0, address(0));
-            uint256 end = at + 22 + k;
-            if (end > keyData.length) return (0, address(0));
-            // The two words overlap and together cover the 32 to 64 bytes of the key.
-            if (bytes32(keyData[at + 22:]) | bytes32(keyData[end - 32:]) == 0) return (0, address(0));
-            at = end;
-        }
-        id = keccak256(keyData[20:]);
+        (bytes32 id, bytes32 config) = abi.decode(result, (bytes32, bytes32));
+        return id != 0 && config == 0;
     }
 
     // ---- Frame helper ----
