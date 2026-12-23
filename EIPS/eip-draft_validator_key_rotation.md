@@ -74,7 +74,9 @@ The changes below are written against the [Izar specification](https://github.co
 class ValidatorPQRegistrationRequest(Container):
     source_address: ExecutionAddress
     # [Modified]
+    # 8 zero bytes, then the validator's current (old) XMSS key
     validator_pubkey: Bytes48
+    # The new XMSS key, then the new VRF root
     pq_data: Bytes80
     sweep_threshold: Uint16
 ```
