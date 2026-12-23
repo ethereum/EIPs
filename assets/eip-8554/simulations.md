@@ -22,6 +22,7 @@ This page describes the simulations that EIP-8554 cites: what was simulated, how
 ## Differences from the EIP
 
 - The chunks carried the attestation signatures alone. The rest of the block, 6,534 bytes, was sent as the header.
+- The header had a gossipsub topic of its own, with its own mesh. A node also sent it to a peer ahead of the first chunk.
 - All chunks were plain chunks. The coded scheme was not simulated with this forwarding.
 - A node never pushed a chunk because a peer had reached its limits on `IHAVE` messages. With that rule, gossipsub's default limit of 10 might suffice.
 - A node spread each heartbeat's gossip over the time to the next heartbeat.
