@@ -31,7 +31,7 @@ This page describes the simulations that EIP-8554 cites: what was simulated, how
 
 ## Chunks with the recommended forwarding
 
-The nodes used the values of the EIP's Recommended forwarding section, and the proposer pushed each chunk to 2 mesh peers. The table gives the time by which 99 percent of the nodes had the block, as the range over the nine slots.
+The nodes used the values of the EIP's Recommended forwarding section, except that the limit on control messages was 512. The EIP's rule gives at least 568 for the largest block, of 142 chunks. The proposer pushed each chunk to 2 mesh peers. The table gives the time by which 99 percent of the nodes had the block, as the range over the nine slots.
 
 | Signatures | Size | Home proposer | Server proposer | Data centre proposer |
 | --- | --- | --- | --- | --- |
