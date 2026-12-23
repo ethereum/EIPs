@@ -363,6 +363,8 @@ A signature of the validator at `index` over a message of the epoch `epoch` MUST
 
 `process_key_rotations` writes a new key and VRF root into the registry at the start of their first epoch. Functions that verify a message of the current slot against `state.validators[index].pubkey`, such as `verify_block_signature`, need no change, and neither does `is_valid_vrf_proof`.
 
+A node that checks an older message against a later state, as `verify_backfilled_execution_payload_envelope_signature` does for self-built envelopes, MUST also use `get_signing_pubkey` for the epoch of the message. If the state is more than `PREVIOUS_KEY_RETENTION_EPOCHS` epochs after the message, a rotation in between may have left no record, so the node skips the check, as that function already does for a builder whose key it cannot know.
+
 A signature in a proposer slashing or an attester slashing is valid if `is_valid_slashing_signature` accepts it for its signer, whatever the epoch of the signed message. Only slashing evidence accepts both keys of a record. An attestation outside a slashing MUST be verified against `get_signing_pubkey` alone, even where it shares a helper such as `is_valid_indexed_attestation` with slashings.
 
 ##### Modified `process_proposer_slashing`
@@ -487,7 +489,7 @@ A rotation could also carry a signature of the new key by the previous one. Slas
 
 This EIP changes consensus rules and requires a hard fork of both layers. The validator registration contract of EIP-8483 stays in use after the migration. Registrations that were queued for the migration and are dequeued after it name BLS public keys and are ignored.
 
-A validator's public key is no longer permanent, while its index is. Software that identifies a validator by its key has to follow rotations. This includes indexers, staking contracts that store keys, and tools that send deposits or execution layer requests, which have to name the current key. A deposit for a previous key tops up its validator only if the consensus layer processes its request before the record of the rotation is removed. Deposits for that key that are still pending then are moved to the new key.
+A validator's public key is no longer permanent, while its index is. Software that identifies a validator by its key has to follow rotations. This includes indexers, staking contracts that store keys, and tools that send deposits or execution layer requests, which have to name the current key. A deposit for a previous key tops up its validator only if the consensus layer processes its request before the record of the rotation is removed. Deposits for that key that are still pending then are moved to the new key. Clients that check old signatures against a later state, such as block signatures during backfill, have to follow the rule in [Signatures](#signatures).
 
 Signing protection data is keyed by public key, in the interchange formats of EIP-3076 and [EIP-8559](./eip-8559.md) as well. A client that treats a new key as a new validator starts it with an empty history. Clients have to carry the history of blocks and attestations over to the new key.
 
@@ -549,6 +551,8 @@ For the validator of the first schedule:
 | Attestation with target epoch 1,007 signed by `K0` | Invalid as an attestation, but slashing evidence until the end of epoch 5,102 |
 | Block of a slot of epoch 1,007 | Verified against `K1` |
 | Block of epoch 1,008 in gossip, whose parent is from epoch 1,002 | Verified against `K1`, with the parent's state advanced to the block's slot |
+| Self-built envelope of epoch 1,006, backfilled against a state from epoch 2,000 | Verified against `K0` |
+| The same envelope, backfilled against a state from epoch 6,000 | Not checked |
 | Slashing while the state holds the record, from slot 32,010 to the end of epoch 5,102 | A signature by `K0` or by `K1` is evidence |
 | Slashing from epoch 5,103 | Only a signature by `K1` is evidence |
 | Slashing signed by `K1`, after a later rotation to `K2` is recorded | Still evidence, since `K1` is in `[K1, K2]` |
