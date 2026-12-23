@@ -2,7 +2,7 @@
 title: Bitmap-Based Chunk Broadcast
 description: Exchange the beacon block's chunks with bitmaps of held chunks, pushes and requests
 author: Csaba Kiraly (@cskiraly)
-discussions-to: https://ethereum-magicians.org/t/TODO
+discussions-to: https://ethereum-magicians.org/t/bitmap-based-chunk-broadcast/30909
 status: Draft
 type: Standards Track
 category: Networking
