@@ -400,7 +400,7 @@ The Izar specification does not yet define how an indexed attestation proves the
 * The signature of each attester is valid if `is_valid_slashing_signature` accepts it for that attester and the signing root of the attestation data.
 * The key is chosen for each attester and each attestation separately. The two attestations of a slashing MAY be signed with different keys of the same attester.
 * An indexed attestation that carries one signature per attester needs nothing more.
-* An indexed attestation that carries an aggregate proof MUST also carry, for each attester, the position in `get_slashing_pubkeys(state, index)` of the key that the proof was made for. The proof MUST bind the keys themselves, not their positions. Positions change when a record is added or removed, so whoever includes the evidence sets them against the state that includes it.
+* An indexed attestation that carries an aggregate proof MUST also carry, for each attester, the key that the proof was made for. The proof is verified against the keys so carried, and each of them MUST be in `get_slashing_pubkeys(state, index)` of the state that checks the evidence. A position in that list would not do: block processing, fork choice and gossip check evidence against different states, which disagree on the list when a record is removed.
 
 #### Deposits and other requests
 
@@ -551,7 +551,8 @@ For the validator of the first schedule:
 | Block of epoch 1,008 in gossip, whose parent is from epoch 1,002 | Verified against `K1`, with the parent's state advanced to the block's slot |
 | Slashing while the state holds the record, from slot 32,010 to the end of epoch 5,102 | A signature by `K0` or by `K1` is evidence |
 | Slashing from epoch 5,103 | Only a signature by `K1` is evidence |
-| Slashing signed by `K1`, after a later rotation to `K2` is recorded | Still evidence, with its position set against the including state |
+| Slashing signed by `K1`, after a later rotation to `K2` is recorded | Still evidence, since `K1` is in `[K1, K2]` |
+| Aggregate evidence naming `K1`, checked in epoch 5,103 by a block (keys `[K1]`) and by fork choice on a justified state from epoch 5,102 (keys `[K0, K1]`) | Valid for both |
 | Deposit for `K0` or `K1` applied while the state holds the record | Tops up the validator |
 | Deposit for `K0` still pending at the end of epoch 5,102 | Moved to `K1` as the record is removed, so it tops up the validator, and only `K1` is evidence from epoch 5,103 |
 | Another rotation request for the validator | Ignored until epoch 5,103 |
