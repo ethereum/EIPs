@@ -2,60 +2,12 @@
 # SPDX-License-Identifier: CC0-1.0
 """Reference implementation of CHUNKING_SCHEME_RS in Fast Beacon Block Broadcast.
 
-This docstring defines the Reed-Solomon code that the EIP's rs_encode and
-rs_decode refer to. compute_rs_chunks splits a serialized block body and
+It computes the Reed-Solomon code that the EIP's Specification defines,
+rs_encode and rs_decode. compute_rs_chunks splits a serialized block body and
 generates its parity. reconstruct_rs recovers candidate body bytes from
 verified chunks. Run python3 rs_scheme.py to check the code and scheme
 vectors (about 35 s).
 
-The code
---------
-rs_encode(data_chunks) takes K data chunks of equal length, each a multiple
-of 64 bytes. It returns K parity chunks. This systematic Reed-Solomon code
-uses the layout of Leopard-RS. When K <= RS_MAX_GF8_DATA_CHUNKS, the field
-is GF(2^8) and there are at most 256 chunks in all. For larger sets the
-field is GF(2^16).
-
-Field representation. GF(2^8) is GF(2)[x] modulo x^8 + x^4 + x^3 + x^2 + 1
-(0x11D). GF(2^16) uses x^16 + x^5 + x^3 + x^2 + 1 (0x1002D). In the
-polynomial representation of a field element, bit i gives the coefficient
-of x^i.
-
-Naming field elements. Points and chunk symbols use a second
-representation. A number v names the sum of the basis elements b_j for
-which bit j of v is set. Each field element has exactly one name. The basis
-elements below are in polynomial representation, in order starting at b_0.
-
-- GF(2^8) uses 1, 214, 152, 146, 86, 200, 88, 230.
-- GF(2^16) uses 0x0001, 0xACCA, 0x3C0E, 0x163E, 0xC582, 0xED2E, 0x914C,
-  0x4012, 0x6C98, 0x10D8, 0x6A72, 0xB900, 0xFDB8, 0xFB34, 0xFF38, 0x991E.
-
-Evaluation points. Point i is the field element named by i.
-
-Chunk symbols. Data and parity chunks use the same layout. In GF(2^8), each
-byte names one field element. In GF(2^16), read a chunk in blocks of 64
-bytes. For 0 <= s < 32, byte s of a block is the low byte of symbol s and
-byte 32 + s is its high byte. Together they give the name of the field
-element at that position.
-
-Parity. Let m be the least power of two with m >= K. Each symbol position
-has its own polynomial p of degree below m. At point m + i its value is the
-field element named by data chunk i's symbol for 0 <= i < K. Its value is
-zero at points m + i for K <= i < m. For 0 <= j < K, evaluate p at point j.
-Write the name of the resulting field element into that symbol position of
-parity chunk j.
-
-Decoding. Chunk i for i < K carries data from point m + i. Chunk K + j
-carries parity from point j. At each symbol position, any K distinct chunks
-of a correctly encoded set and the m - K known zeros give the values of p
-at m points. These determine p and hence the missing data.
-rs_decode(chunks, K) takes any K distinct chunks of a set and returns the K
-data chunks in index order.
-
-This definition fixes the parity bytes.
-
-This file
----------
 Leopard-RS computes these values with the fast transform of Lin,
 Al-Naffouri, Han and Chung, "Novel Polynomial Basis with Fast Fourier
 Transform and Its Application to Reed-Solomon Erasure Codes", IEEE Trans.
