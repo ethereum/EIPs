@@ -1,5 +1,5 @@
 ---
-title: Validator Key Rotation
+title: Post-Quantum Validator Key Rotation
 description: Let a validator's execution address replace its XMSS key and VRF root in place, without exiting
 author:
 discussions-to: https://ethereum-magicians.org/t/TODO
