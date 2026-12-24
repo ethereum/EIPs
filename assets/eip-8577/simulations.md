@@ -1,6 +1,6 @@
 # Simulations of the bitmap-based chunk broadcast
 
-This page describes the simulations that the EIP Bitmap-Based Chunk Broadcast cites. They use the networks, slots, block sizes, proposers and other traffic of the [simulations of EIP-8554](../eip-8554/simulations.md), whose Setup section describes them, and the same three networks and nine slots per case. Sizes are those of the attestation signatures, at 2,264 bytes each.
+This page describes the simulations that EIP-8577, Bitmap-Based Chunk Broadcast, cites. They use the networks, slots, block sizes, proposers and other traffic of the [simulations of EIP-8554](../eip-8554/simulations.md), whose Setup section describes them, and the same three networks and nine slots per case. Sizes are those of the attestation signatures, at 2,264 bytes each.
 
 ## Differences from the EIP
 
