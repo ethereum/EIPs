@@ -14,7 +14,7 @@ The nodes followed the EIP's example schedule with its values, except as follows
 - No place among the relation peers was reserved for relations that the node proposed itself.
 - No node asked for a header, ignored a request because earlier ones waited, or limited the chunks in flight to a peer after a timeout.
 - A node did not send a holding to a peer when a chunk that it had requested from that peer arrived from another.
-- The slot's other messages also waited for a free place in the sending window, but took none.
+- The slot's other messages were pushed and requested as in gossipsub, with three changes. A node spread each heartbeat's gossip over the time to the next heartbeat. It accepted up to 4,096 messages with `IHAVE`s and 4,096 with `IDONTWANT`s from a peer in a heartbeat. And these messages also waited for a free place in the sending window, but took none.
 - Checking the header, hashing the chunks and rebuilding the block took no time.
 - Every node followed the protocol.
 
@@ -34,6 +34,36 @@ The table gives the time by which 99 percent of the nodes had the block, as the 
 At 2.32 MB from the home proposer, 997 to 999 of the 999 nodes had the block within 3 seconds, and the last node had it at 2.7 to 3.5 seconds. In every other case every node had it within 3 seconds. The median home node received 1.8 to 4.0 copies of the block.
 
 With EIP-8554's recommended forwarding in the same slots, 2.32 MB from the server and the data centre node reached 982 to 999 of the 999 nodes within 3 seconds. From the home proposer, two of the nine slots at 1.74 MB and two at 2.32 MB had no node with the block within 3 seconds, all four in the same one of the three networks.
+
+## Simulations of the rules as written
+
+Later simulations ran another implementation over Waggle, in the same networks and slots. It followed the EIP's rules and example schedule, so of the differences above only these remained: the chunks were plain, they carried the attestation signatures alone, the values were not tuned, and checking the header, hashing the chunks and rebuilding the block took no time. The slot's other messages had their gossip spread over the heartbeat and the limits of 4,096, without a sending window.
+
+Every node had the block within 3 seconds in every case. The table gives the time by which 99 percent of the nodes had it, as the range over the nine slots.
+
+| Signatures | Size | Home proposer | Server proposer | Data centre proposer |
+| --- | --- | --- | --- | --- |
+| 256 | 0.58 MB | 0.70 to 0.83 s | 0.57 to 0.79 s | 0.54 to 0.66 s |
+| 512 | 1.16 MB | 0.96 to 1.23 s | 0.81 to 1.10 s | 0.76 to 0.90 s |
+| 768 | 1.74 MB | 1.54 to 2.03 s | 1.03 to 1.66 s | 0.96 to 1.07 s |
+| 1,024 | 2.32 MB | 1.87 to 2.29 s | 1.22 to 1.96 s | 1.14 to 1.46 s |
+
+The median home node received 2.1 to 4.8 copies of the block. The rules of the first simulations, on this implementation, also brought every block of 2.32 MB to every node within 3 seconds.
+
+## The slot's other messages
+
+The results depend on how the nodes send the slot's other messages. With blocks of 2.32 MB, each case below ran from the three proposers in the three networks.
+
+- **Gossipsub unchanged.** In the first slot, every node had the block within 3 seconds. In the two slots after it, 894 to 991 of the 999 nodes had it from the home proposer, 983 to 995 from the server and 988 to 997 from the data centre. The median home node received the 1 MiB payload 27 to 49 times a slot, and its link was still busy when the next slot started.
+- **Gossip spread, limits of 4,096.** Every node had the block within 3 seconds in every slot, as the table above shows.
+- **Gossip spread, gossipsub's default limits, and each message requested from one peer at a time.** Every node had the block within 3 seconds in every slot. A node waited 800 milliseconds before it requested a message from another peer. The median home node received the payload 8 or 9 times.
+
+## Nodes that misbehave
+
+These cases ran in one network, with blocks of 2.32 MB and the gossip of the other messages spread. In each, a fifth of the nodes, drawn at random and without the proposer, misbehaved. The figures count the other 799 nodes.
+
+- **Nodes that offer chunks and never send any.** From the data centre proposer, every node had the block within 3 seconds in all three slots. From the home proposer, no node had it within 3 seconds in the first slot, and all had it within 4. In the other two slots, all had it within 3. In the first slot, the proposer answered 153 requests for chunks beside its 284 pushes, against 7 and 86 in the other two.
+- **Nodes that claim to hold every chunk.** From the home proposer, every node had the block within 3 seconds in all three slots.
 
 ## How often the proposer pushes each chunk
 
