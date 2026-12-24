@@ -1,7 +1,7 @@
 ---
 title: Post-Quantum Validator Key Rotation
 description: Let a validator's execution address replace the validator's XMSS key and VRF root without exiting
-author: Satyajit Das (@satushh)
+author: Satyajit Das (@satushh), Terence (@terencechain)
 discussions-to: https://ethereum-magicians.org/t/eip-draft-post-quantum-validator-key-rotation/30932
 status: Draft
 type: Standards Track
