@@ -25,7 +25,7 @@ This page describes the simulations that EIP-8554 cites: what was simulated, how
 - The header had a gossipsub topic of its own, with its own mesh. A node also sent it to a peer ahead of the first chunk.
 - All chunks were plain chunks. The coded scheme was not simulated with this forwarding.
 - A node never pushed a chunk because a peer had reached its limits on `IHAVE` messages. With that rule, gossipsub's default limit of 10 might suffice.
-- A node spread each heartbeat's gossip over the time to the next heartbeat.
+- A node spread each heartbeat's gossip over the time to the next heartbeat. This and the limits on control messages given below applied to all its messages, including the payload, the data columns and the attestations. Gossipsub without these changes delivers more copies of the payload to home nodes, which can delay the next slot's block. That was not simulated with this EIP's forwarding.
 - Checking the header, hashing the chunks and rebuilding the block took no time.
 - Every node followed the protocol.
 
