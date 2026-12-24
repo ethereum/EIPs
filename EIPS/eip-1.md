@@ -364,6 +364,24 @@ Permitted Bitcoin Improvement Proposal URLs must anchor to a specific commit, an
 ^(https://github.com/bitcoin/bips/blob/[0-9a-f]{40}/bip-[0-9]+\.mediawiki)$
 ```
 
+### SatoshiLabs Improvement Proposals (SLIPs)
+
+Links to SatoshiLabs Improvement Proposals may be included using normal markdown syntax, such as:
+
+```markdown
+[SLIP-0044](https://github.com/satoshilabs/slips/blob/89ee1163e0b0bf693ca1250aac2801c42d5a1945/slip-0044.md)
+```
+
+Which renders to:
+
+[SLIP-0044](https://github.com/satoshilabs/slips/blob/89ee1163e0b0bf693ca1250aac2801c42d5a1945/slip-0044.md)
+
+Permitted SatoshiLabs Improvement Proposal URLs must anchor to a specific commit, and so must match this regular expression:
+
+```regex
+^(https://github.com/satoshilabs/slips/blob/[0-9a-f]{40}/slip-[0-9]+\.md)$
+```
+
 ### National Vulnerability Database (NVD)
 
 Links to the Common Vulnerabilities and Exposures (CVE) system as published by the National Institute of Standards and Technology (NIST) may be included, provided they are qualified by the date of the most recent change, using the following syntax:
