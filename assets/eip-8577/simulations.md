@@ -60,10 +60,10 @@ The results depend on how the nodes send the slot's other messages. With blocks 
 
 ## Nodes that misbehave
 
-These cases ran in one network, with blocks of 2.32 MB and the gossip of the other messages spread. In each, a fifth of the nodes, drawn at random and without the proposer, misbehaved. The figures count the other 799 nodes.
+These cases ran with blocks of 2.32 MB and the gossip of the other messages spread. In each, a fifth of the nodes, drawn at random and without the proposer, misbehaved. The figures count the other 799 nodes.
 
-- **Nodes that offer chunks and never send any.** From the data centre proposer, every node had the block within 3 seconds in all three slots. From the home proposer, no node had it within 3 seconds in the first slot, and all had it within 4. In the other two slots, all had it within 3. In the first slot, the proposer answered 153 requests for chunks beside its 284 pushes, against 7 and 86 in the other two.
-- **Nodes that claim to hold every chunk.** From the home proposer, every node had the block within 3 seconds in all three slots.
+- **Nodes that offer chunks and never send any,** in the three networks. From the data centre proposer, every node had the block within 3 seconds in all nine slots. From the home proposer, 792 to 799 nodes had it within 3 seconds in eight of the nine slots, and no node in the other one, where all had it within 4. Half of the nodes had it after 1.4 to 2.8 seconds in the eight slots and after 3.5 in the other. The proposer also answered 7 to 105 requests for chunks beside its pushes in the eight slots, and 153 in the other.
+- **Nodes that claim to hold every chunk,** in one network. From the home proposer, every node had the block within 3 seconds in all three slots.
 
 ## How often the proposer pushes each chunk
 
