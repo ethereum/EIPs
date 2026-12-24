@@ -462,6 +462,12 @@
          id="path223" />
     </clipPath>
   </defs>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      #dark-mode-background { display: inline; }
+    }
+  </style>
+  <rect id="dark-mode-background" width="610.07996" height="528.95996" fill="white" display="none" />
   <path
      fill-rule="nonzero"
      fill="rgb(85.488892%, 90.979004%, 98.81897%)"
