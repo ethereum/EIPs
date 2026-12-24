@@ -781,7 +781,7 @@ sections = [
 ]
 
 [lints.markdown-link-status]
-pattern = "(?i)(?:eip|erc)-([0-9]+).md$"
+pattern = '(?i)(?:eip|erc)-([0-9]+)\.md(?:#.*)?$'
 kind = "markdown-link-status"
 status = "status"
 flow = [
