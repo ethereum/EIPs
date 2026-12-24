@@ -1,0 +1,60 @@
+<svg width="680" height="448" viewBox="0 0 680 448" xmlns="http://www.w3.org/2000/svg" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="12">
+<title>A transaction today compared with a frame transaction</title>
+<desc>Left: a transaction today, in which one ECDSA signature, the sender paying the fee, and one call are fixed together by the protocol. Right: a frame transaction, an ordered list of frames. The validation prefix is a PROOF frame that checks the sender's signature, a VERIFY frame in which the sender approves execution, and a VERIFY frame in which a payer approves payment. The execution body is two SENDER frames, which are calls made as the sender, and a DEFAULT frame, a call made as ENTRY_POINT. PROOF and VERIFY frames must succeed or the transaction is invalid. SENDER and DEFAULT frames may fail, in which case the frame is reverted and the rest still run.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#1F1F1E"/></marker></defs>
+<rect width="680" height="448" fill="#FFFFFF"/>
+<rect x="16" y="16" width="216" height="214" rx="10" fill="none" stroke="#8A8983" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="28" y="40" font-size="13" fill="#1F1F1E" font-weight="bold">Transaction today</text>
+<text x="28" y="57" font-size="11.5" fill="#5F5E5A">one fused package</text>
+<rect x="28" y="70" width="192" height="40" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1"/>
+<text x="124" y="94" font-size="12.5" fill="#2C2C2A" text-anchor="middle">One ECDSA signature</text>
+<rect x="28" y="110" width="192" height="40" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1"/>
+<text x="124" y="134" font-size="12.5" fill="#2C2C2A" text-anchor="middle">The sender pays the fee</text>
+<rect x="28" y="150" width="192" height="40" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1"/>
+<text x="124" y="174" font-size="12.5" fill="#2C2C2A" text-anchor="middle">One call</text>
+<text x="124" y="214" font-size="11.5" fill="#5F5E5A" text-anchor="middle">fixed by the protocol</text>
+<line x1="238" y1="124" x2="262" y2="124" stroke="#1F1F1E" stroke-width="1.3" marker-end="url(#arrow)"/>
+<rect x="270" y="16" width="394" height="416" rx="10" fill="none" stroke="#8A8983" stroke-width="1" stroke-dasharray="4 4"/>
+<text x="282" y="40" font-size="13" fill="#1F1F1E" font-weight="bold">Frame transaction</text>
+<text x="282" y="57" font-size="11.5" fill="#5F5E5A">frames execute in order</text>
+<text x="282" y="80" font-size="11.5" fill="#5F5E5A">Validation prefix: ends with the frame that sets <tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">payer</tspan></text>
+<rect x="282" y="88" width="370" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="293" y="107" font-size="11" fill="#3C3489" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">0</text>
+<text x="310" y="107" font-size="12.5" fill="#26215C" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">PROOF</text>
+<text x="376" y="107" font-size="12.5" fill="#26215C">checks the sender's signature</text>
+<text x="376" y="124" font-size="11" fill="#3C3489">establishes a claim <tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">(verifier, key, msg)</tspan></text>
+<rect x="282" y="140" width="370" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="293" y="159" font-size="11" fill="#3C3489" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">1</text>
+<text x="310" y="159" font-size="12.5" fill="#26215C" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">VERIFY</text>
+<text x="376" y="159" font-size="12.5" fill="#26215C">the sender approves execution</text>
+<text x="376" y="176" font-size="11" fill="#3C3489">sets <tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">sender_approved</tspan></text>
+<rect x="282" y="192" width="370" height="46" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+<text x="293" y="211" font-size="11" fill="#3C3489" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">2</text>
+<text x="310" y="211" font-size="12.5" fill="#26215C" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">VERIFY</text>
+<text x="376" y="211" font-size="12.5" fill="#26215C">a payer approves payment</text>
+<text x="376" y="228" font-size="11" fill="#3C3489">sets <tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">payer</tspan>; nonce + 1; <tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">max_cost</tspan> collected</text>
+<text x="282" y="260" font-size="11.5" fill="#5F5E5A">Execution body</text>
+<rect x="282" y="268" width="370" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="293" y="287" font-size="11" fill="#085041" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">3</text>
+<text x="310" y="287" font-size="12.5" fill="#04342C" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER</text>
+<text x="376" y="287" font-size="12.5" fill="#04342C">a call made as the sender</text>
+<text x="376" y="304" font-size="11" fill="#085041"><tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">caller</tspan> is <tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">tx.sender</tspan></text>
+<rect x="282" y="320" width="370" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="293" y="339" font-size="11" fill="#085041" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">4</text>
+<text x="310" y="339" font-size="12.5" fill="#04342C" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER</text>
+<text x="376" y="339" font-size="12.5" fill="#04342C">another call made as the sender</text>
+<text x="376" y="356" font-size="11" fill="#085041"><tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">caller</tspan> is <tspan font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">tx.sender</tspan></text>
+<rect x="282" y="372" width="370" height="46" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+<text x="293" y="391" font-size="11" fill="#085041" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">5</text>
+<text x="310" y="391" font-size="12.5" fill="#04342C" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">DEFAULT</text>
+<text x="376" y="391" font-size="12.5" fill="#04342C">a call made as ENTRY_POINT</text>
+<text x="376" y="408" font-size="11" fill="#085041">for example, a paymaster's post-op</text>
+<rect x="28" y="286" width="12" height="12" rx="2" fill="#EEEDFE" stroke="#534AB7"/>
+<text x="48" y="296" font-size="11.5" fill="#1F1F1E" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">PROOF, VERIFY</text>
+<text x="48" y="312" font-size="11.5" fill="#5F5E5A">must succeed, or the</text>
+<text x="48" y="327" font-size="11.5" fill="#5F5E5A">transaction is invalid</text>
+<rect x="28" y="352" width="12" height="12" rx="2" fill="#E1F5EE" stroke="#0F6E56"/>
+<text x="48" y="362" font-size="11.5" fill="#1F1F1E" font-weight="bold" font-family="'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace">SENDER, DEFAULT</text>
+<text x="48" y="378" font-size="11.5" fill="#5F5E5A">may fail: the frame is</text>
+<text x="48" y="393" font-size="11.5" fill="#5F5E5A">reverted, the rest still run</text>
+</svg>
