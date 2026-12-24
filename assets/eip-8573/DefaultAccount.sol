@@ -10,6 +10,7 @@ interface IKeystore {
         external
         view
         returns (bytes32 id, bytes12 config);
+    function signerCount(address account) external view returns (uint256 all, uint256 full);
     function addSigner(bytes32 id, bytes12 config, address authenticator) external;
 }
 
@@ -58,13 +59,10 @@ contract DefaultAccount {
 
     address private immutable KEYSTORE;
     address private immutable FRAME_HELPER;
-    /// @dev `keccak256(DEFAULT_PQ_ACCOUNT_INDICATOR)`.
-    bytes32 private immutable INDICATOR_HASH;
 
     constructor(address keystore, address frameHelper) {
         KEYSTORE = keystore;
         FRAME_HELPER = frameHelper;
-        INDICATOR_HASH = keccak256(abi.encodePacked(hex"ef0101", address(this)));
     }
 
     fallback(bytes calldata data) external payable returns (bytes memory) {
@@ -86,7 +84,7 @@ contract DefaultAccount {
             return "";
         }
         if (selector == REGISTER) {
-            _register(data[4:]);
+            _register(data);
             return "";
         }
         if (selector == VOUCH) {
@@ -116,13 +114,16 @@ contract DefaultAccount {
         _run(abi.encodePacked(OP_APPROVE, scope));
     }
 
-    /// @dev `data` is `selector || delegate (20 bytes)`.
+    /// @dev `data` is the ABI encoding of `setDelegate(address delegate)`, as in EIP-8571.
     function _setDelegate(bytes calldata data) private {
-        require(msg.sender == address(this) && data.length == 24);
-        address delegate = address(bytes20(data[4:]));
+        require(msg.sender == address(this) && data.length >= 36);
+        address delegate = abi.decode(data[4:], (address));
         require(delegate != address(0));
-        // An `0xef0100` delegation must not disable the ECDSA key here, since no other key may be registered.
-        require(address(this).codehash == INDICATOR_HASH);
+        // This turns off an ECDSA key that is still on, so the account must hold a full key in the keystore.
+        (bool ok, bytes memory result) = KEYSTORE.staticcall(abi.encodeCall(IKeystore.signerCount, (address(this))));
+        require(ok && result.length == 64);
+        (, uint256 full) = abi.decode(result, (uint256, uint256));
+        require(full != 0);
         _run(abi.encodePacked(OP_SETSELFDELEGATE, uint256(uint160(delegate))));
     }
 
@@ -145,9 +146,15 @@ contract DefaultAccount {
         _run(abi.encodePacked(OP_VOUCH, key, value));
     }
 
-    /// @dev Adds the key that `auth` names, which must have signed the transaction. Other rows stay.
-    function _register(bytes calldata auth) private {
-        require(msg.sender == address(this) && auth.length >= 20);
+    /// @dev `data` is the ABI encoding of `register(bytes auth)`. Adds the key that `auth` names, which must
+    ///      have signed the transaction. Other rows stay.
+    function _register(bytes calldata data) private {
+        require(msg.sender == address(this));
+        require(data.length >= 68 && uint256(bytes32(data[4:])) == 0x20);
+        uint256 length = uint256(bytes32(data[36:]));
+        require(length >= 20 && length <= data.length - 68);
+        bytes calldata auth = data[68:68 + length];
+
         // The account may have written the row before it moved to this code.
         if (_signedTransaction(auth)) return;
 
