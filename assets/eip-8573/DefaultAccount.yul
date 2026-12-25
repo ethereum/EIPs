@@ -13,9 +13,10 @@ object "DefaultAccount" {
         // Only a frame has `ENTRY_POINT` as its caller, so the frame instructions are available.
         if eq(caller(), 0xaa) {
             let frame := txParam(0x0a) // the index of the current frame
-            // The data of a `VERIFY` frame has no selector, and it could otherwise collide with one.
+            // The data of a `VERIFY` frame is the selector of `verify()` and `auth`. Any other data reverts.
             if eq(frameParam(frame, 0x02), 1) {
-                require(signedTransaction(0, calldatasize()))
+                require(eq(shr(224, calldataload(0)), 0xfc735e99))
+                require(signedTransaction(4, sub(calldatasize(), 4)))
                 approve(frameParam(frame, 0x06)) // the allowed scope
             }
         }
