@@ -37,7 +37,7 @@ With EIP-8554's recommended forwarding in the same slots, 2.32 MB from the serve
 
 ## Simulations of the rules as written
 
-Later simulations ran another implementation over Waggle, in the same networks and slots. It followed the EIP's rules and example schedule, so of the differences above only these remained: the chunks were plain, they carried the attestation signatures alone, the values were not tuned, and checking the header, hashing the chunks and rebuilding the block took no time. The slot's other messages had their gossip spread over the heartbeat and the limits of 4,096, without a sending window.
+Later simulations ran another implementation over Waggle, in the same networks and slots. It followed the EIP's rules and example schedule, so of the differences above only these remained: the chunks were plain, they carried the attestation signatures alone, the values were not tuned, and checking the header, hashing the chunks and rebuilding the block took no time. The slot's other messages had their gossip spread over the heartbeat and the limits of 4,096, without a sending window. One difference from the example schedule was new: only a holding, not an offer, freed a chunk's place in the block's sending window. With offers freeing it too, blocks of 2.32 MB from the home proposer in the three networks, and from the server in one, also reached every node within 3 seconds.
 
 Every node had the block within 3 seconds in every case. The table gives the time by which 99 percent of the nodes had it, as the range over the nine slots.
 
