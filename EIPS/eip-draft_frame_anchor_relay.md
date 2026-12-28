@@ -1,6 +1,6 @@
 ---
-title: eth/XX - Anchored Frame Transaction Relay
-description: Peers vouch for frame transactions at a named block, so a node runs account code only when a failure can be attributed
+title: Invalid Frame Transaction Mempoll Peer Blaming
+description: Peers declare frame transactions valid at a named block so sudden failures can be attributed to original peer
 author: Alex Forshtat (@forshtat)
 discussions-to: https://ethereum-magicians.org/t/placeholder/0
 status: Draft
@@ -12,20 +12,20 @@ requires: 7928, 8070, 8141, 8571
 
 ## Abstract
 
-A node that sends [EIP-8141](./eip-8141.md) frame transactions to a peer names an anchor: the hash of a recent block at which it vouches that every one of them is valid. The receiver runs a transaction's validation only if nothing that the validation depends on has changed between the anchor and its own head, and only if the anchor is on the same chain as that head. In that case both nodes compute the same result, so a failure is the sending peer's fault, and the receiver disconnects it. In every other case the receiver drops the transaction without running it. Peers that have not yet relayed useful transactions share a small budget of failed runs, and a peer that was disconnected starts among them again. The anchor adds less than 40 bytes to a message, whatever the number of transactions in it. This EIP replaces the peer handling rules of EIP-8141 and changes a few of its rules for the public mempool. It changes no consensus rule.
+A node that sends [EIP-8141](./eip-8141.md) Frame Transactions to a peer provides a verification anchor - the hash of a recent block at which it declares that every transaction in this message is valid. In case receiver computes a different result for the declared block, a failure can be clearly attributed to the sending peer and the receiver disconnects it. Peers that have not yet relayed useful transactions share a small budget of validation runs, and a peer that was disconnected starts among them again. The anchor adds less than 40 bytes to a message, whatever the number of transactions in it. This EIP changes no consensus rule.
 
 ## Motivation
 
-The validation prefix of a frame transaction runs code, up to `MAX_VERIFY_GAS` in the public mempool, and a transaction that fails validation pays no fee. A node that receives a failing transaction cannot tell two cases apart:
+The validation prefix of a frame transaction runs code, up to `MAX_VERIFY_GAS` in the public mempool, and a transaction that fails validation pays nothing to the mempool nodes for running the code in the validation prefix.
+
+A node that receives a failing transaction cannot tell two cases apart:
 
 - an honest peer relayed a transaction that was valid at its head and became invalid before the receiver validated it;
-- a malicious peer sent a transaction that never was valid, to make the receiver work.
+- a malicious peer sent a transaction it knew was invalid, to make the receiver perform free work.
 
-EIP-8141 therefore forbids disconnecting a peer for a failure that depends on state, and recommends a rate limit. An attacker with many identities shares that limit with honest peers, so the limit either lets the attack through or holds back honest traffic.
+There is currently no enforced standard for peers' behaviour in the mempool, and an intuitive solution to such a problem is to introduce some form of a rate limit attributed per peer. However, an attacker with many free mempool identities might be able to overwhelm individual mempool nodes for a significant amount of time.
 
-Validation is deterministic given the state it reads. EIP-8141 restricts what the public mempool admits until all mutable state that validation reads belongs to the sender. Two nodes that agree on that state must agree on the result. What the receiver is missing is which state the peer validated against. A block hash says so in 32 bytes, and it covers all of the state, whatever validation reads.
-
-An optional statement is not enough. If a node also ran transactions without one, an attacker would leave it out. This EIP therefore makes the statement a condition of running anything.
+Validation is deterministic given the state it reads. Two nodes that agree on that state must agree on the result. What the receiver is missing is which state the peer validated against. A block hash says so in 32 bytes, and it covers all of the state, whatever validation reads.
 
 ## Specification
 
