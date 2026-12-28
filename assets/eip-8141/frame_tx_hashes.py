@@ -42,13 +42,17 @@ class FrameTx:
     blob_versioned_hashes: Sequence[bytes]
 
 
+def pad(data: bytes) -> bytes:
+    return data.ljust(BYTES_PER_CHUNK, b'\x00')
+
+
 def hash_nodes(a: bytes, b: bytes) -> bytes:
-    assert len(a) <= BYTES_PER_CHUNK and len(b) <= BYTES_PER_CHUNK
-    return shake_256(a.ljust(BYTES_PER_CHUNK, b'\x00') + b.ljust(BYTES_PER_CHUNK, b'\x00')).digest(BYTES_PER_CHUNK)
+    assert len(a) == len(b) == BYTES_PER_CHUNK
+    return shake_256(a + b).digest(BYTES_PER_CHUNK)
 
 
 def merkleize(chunks: Sequence[bytes], limit: int) -> bytes:
-    nodes = list(chunks) + [b''] * (limit - len(chunks))
+    nodes = list(chunks) + [pad(b'')] * (limit - len(chunks))
     while len(nodes) > 1:
         nodes = [hash_nodes(nodes[i], nodes[i + 1]) for i in range(0, len(nodes), 2)]
     return nodes[0]
@@ -56,7 +60,7 @@ def merkleize(chunks: Sequence[bytes], limit: int) -> bytes:
 
 def merkleize_progressive(chunks: Sequence[bytes], num_leaves: int = 1) -> bytes:
     if len(chunks) == 0:
-        return b''
+        return pad(b'')
     return hash_nodes(
         merkleize(chunks[:num_leaves], num_leaves),
         merkleize_progressive(chunks[num_leaves:], num_leaves * 4),
@@ -64,12 +68,12 @@ def merkleize_progressive(chunks: Sequence[bytes], num_leaves: int = 1) -> bytes
 
 
 def uint_root(value: int, size: int) -> bytes:
-    return value.to_bytes(size, 'little')
+    return pad(value.to_bytes(size, 'little'))
 
 
 def byte_vector_root(data: bytes, size: int) -> bytes:
     assert len(data) == size <= BYTES_PER_CHUNK
-    return data
+    return pad(data)
 
 
 def progressive_list_root(roots: Sequence[bytes]) -> bytes:
@@ -77,7 +81,7 @@ def progressive_list_root(roots: Sequence[bytes]) -> bytes:
 
 
 def progressive_byte_list_root(data: bytes) -> bytes:
-    chunks = [data[i:i + BYTES_PER_CHUNK] for i in range(0, len(data), BYTES_PER_CHUNK)]
+    chunks = [pad(data[i:i + BYTES_PER_CHUNK]) for i in range(0, len(data), BYTES_PER_CHUNK)]
     return hash_nodes(merkleize_progressive(chunks), uint_root(len(data), 32))
 
 
@@ -130,12 +134,12 @@ def payload_root(tx: FrameTx) -> bytes:
 
 
 def signing_preimage(tx: FrameTx) -> bytes:
-    domain = DOMAIN_FRAME_TX + b'\x00' * 36
+    domain = DOMAIN_FRAME_TX + b'\x00' * (BYTES_PER_CHUNK - 4)
     return SHAKE256_320_SSZ_SIGNING_PREFIX + payload_root(tx) + domain
 
 
 def compute_sig_hash_40(tx: FrameTx) -> bytes:
-    return shake_256(signing_preimage(tx)).digest(40)
+    return shake_256(signing_preimage(tx)).digest(BYTES_PER_CHUNK)
 
 
 def compute_sig_hash(tx: FrameTx) -> bytes:

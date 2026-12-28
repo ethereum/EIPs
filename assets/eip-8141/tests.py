@@ -1,5 +1,9 @@
 import json
+import subprocess
+import sys
+from dataclasses import asdict
 from os import path as os_path
+from shutil import which
 
 from frame_tx_hashes import (
     Frame, FrameGasAmounts, FrameTx, FrameTxFees,
@@ -7,6 +11,7 @@ from frame_tx_hashes import (
 )
 
 ASSETS = os_path.dirname(os_path.dirname(os_path.realpath(__file__)))
+LEAN = os_path.join(ASSETS, 'eip-8141', 'lean')
 FRAME_TX_TYPE = 0x06
 
 
@@ -51,14 +56,18 @@ def frame_transaction(raw_transaction: bytes) -> FrameTx:
     )
 
 
-def test_vectors():
+def load_vectors() -> list[dict]:
     vectors = []
     for eip in ('eip-8141', 'eip-8250'):
         with open(os_path.join(ASSETS, eip, 'transaction-hash-vectors.json')) as f:
             vectors += json.load(f)
     with open(os_path.join(ASSETS, 'eip-8141', 'mixed-signatures.json')) as f:
         vectors.append(json.load(f))
-    for vector in vectors:
+    return vectors
+
+
+def test_vectors():
+    for vector in load_vectors():
         tx = frame_transaction(bytes.fromhex(vector['rawTransaction'][2:]))
         assert '0x' + signing_preimage(tx).hex() == vector['signingPreimage']
         assert '0x' + compute_sig_hash_40(tx).hex() == vector['wideSigHash']
@@ -66,5 +75,26 @@ def test_vectors():
         assert '0x' + compute_tx_hash(tx).hex() == vector['txHash']
 
 
+def test_lean_model():
+    vectors = load_vectors()
+    txs = [frame_transaction(bytes.fromhex(vector['rawTransaction'][2:])) for vector in vectors]
+    output = subprocess.run(
+        ['lake', 'exe', 'sig_hash'],
+        cwd=LEAN,
+        input=json.dumps([asdict(tx) for tx in txs], default=list),
+        stdout=subprocess.PIPE, text=True, check=True,
+    ).stdout
+    assert output.split() == [vector['wideSigHash'][2:] for vector in vectors]
+
+
+def test_lean_proofs():
+    # The same `compute_sig_hash_40` means the same signed content, or a collision of SHAKE256/320.
+    sandbox = [] if which('bwrap') else ['--inadvisably-no-sandbox']
+    subprocess.run(['lake', 'comparator', '--paranoid', *sandbox], cwd=LEAN, check=True)
+
+
 if __name__ == '__main__':
     test_vectors()
+    if '--lean' in sys.argv:
+        test_lean_model()
+        test_lean_proofs()
