@@ -3,7 +3,7 @@ eip: 8588
 title: Disable Post-Quantum Material Registration
 description: Disable the EIP-8483 registration contracts with a system call and stop dequeuing their requests
 author: Ignacio Hagopian (@jsign), Toni Wahrstätter (@nerolation)
-discussions-to: <URL>
+discussions-to: https://ethereum-magicians.org/t/eip-8588-disable-post-quantum-material-registration/30992
 status: Draft
 type: Standards Track
 category: Core
