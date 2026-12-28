@@ -4,7 +4,9 @@ opcode_info() gives each opcode's size, stack pops and pushes, and
 whether it terminates its basic block; push_value() reads a PUSH's
 immediate.  Current through the Prague fork, plus this EIP's three
 instructions at their values: CALLDEST=0xBB, CALLSUB=0xBC,
-RETURNSUB=0xBF.
+RETURNSUB=0xBF.  PUSH is this table's only instruction with an
+immediate; a fork with EIP-8024 has three more (DUPN, SWAPN, EXCHANGE),
+which the execution specs' table carries.
 """
 
 JUMP, JUMPI, JUMPDEST = 0x56, 0x57, 0x5B

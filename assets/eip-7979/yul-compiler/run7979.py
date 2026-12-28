@@ -7,11 +7,9 @@ a CALLDEST, a halt if RETURNSUB finds the return stack empty.
 Legacy code runs too: JUMPDEST analysis marks the valid destinations
 of dynamic jumps, exactly as clients do today.
 
-Gas follows the Yellow Paper tiers (very low 3, low 5, mid 8, high
-10, jumpdest 1) and the EIP's proposed costs (CALLSUB 8, CALLDEST 1,
-RETURNSUB 5).  Memory expansion is not charged: the comparisons this
-supports are between two compilations of the same program, whose
-memory use is identical.
+Gas follows the Yellow Paper tiers (base 2, very low 3, low 5, mid 8,
+high 10, jumpdest 1), its charge for memory expansion, and the EIP's
+proposed costs (CALLSUB 8, CALLDEST 1, RETURNSUB 5).
 
 execute(code, calldata) -> (status, returndata, gas_used) where
 status is "return", "stop", "revert", or a halt reason.
@@ -34,9 +32,14 @@ def jumpdest_analysis(code):
         pc += op - 0x5E if 0x5F < op <= 0x7F else 1
     return ok
 
-GAS = {0x00: 0, 0xF3: 0, 0xFD: 0, 0x50: 2, 0x36: 2, 0x5B: 1, CALLDEST: 1,
+GAS = {0x00: 0, 0xF3: 0, 0xFD: 0, 0x50: 2, 0x36: 2, 0x5F: 2, 0x5B: 1,
+       CALLDEST: 1,
        0x02: 5, 0x04: 5, 0x05: 5, 0x06: 5, 0x07: 5, 0x0A: 10,
        0x56: 8, 0x57: 10, CALLSUB: 8, RETURNSUB: 5}
+
+
+class OutOfGas(Exception):
+    pass
 
 
 def execute(code, calldata=b"", gas_limit=10_000_000):
@@ -45,8 +48,15 @@ def execute(code, calldata=b"", gas_limit=10_000_000):
     pc, gas = 0, 0
 
     def need(n):
-        if len(memory) < n:
-            memory.extend(b"\0" * (n - len(memory)))
+        """Grow memory to hold n bytes and charge for it: 3 a word,
+        and the square of the words over 512."""
+        nonlocal gas
+        old, new = len(memory) // 32, (n + 31) // 32
+        if new > old:
+            gas += 3 * (new - old) + new * new // 512 - old * old // 512
+            if gas > gas_limit:
+                raise OutOfGas
+            memory.extend(b"\0" * (32 * (new - old)))
 
     while pc < len(code):
         op = code[pc]
@@ -57,12 +67,16 @@ def execute(code, calldata=b"", gas_limit=10_000_000):
         if 0x5F <= op <= 0x7F:                     # PUSH0..PUSH32
             n = op - 0x5F
             stack.append(int.from_bytes(code[pc + 1:pc + 1 + n].ljust(n, b"\0"), "big"))
+            if len(stack) > 1024:
+                return ("stack overflow", b"", gas)
             pc += 1 + n
             continue
         if 0x80 <= op <= 0x8F:                     # DUP
             if len(stack) < op - 0x7F:
                 return ("stack underflow", b"", gas)
             stack.append(stack[0x7F - op])
+            if len(stack) > 1024:
+                return ("stack overflow", b"", gas)
             pc += 1
             continue
         if 0x90 <= op <= 0x9F:                     # SWAP
@@ -168,11 +182,13 @@ def execute(code, calldata=b"", gas_limit=10_000_000):
                 pass
             elif op == 0xF3:
                 i, n = stack.pop(), stack.pop()
-                need(i + n)
+                if n:
+                    need(i + n)
                 return ("return", bytes(memory[i:i + n]), gas)
             elif op == 0xFD:
                 i, n = stack.pop(), stack.pop()
-                need(i + n)
+                if n:
+                    need(i + n)
                 return ("revert", bytes(memory[i:i + n]), gas)
             elif op == CALLSUB:
                 dest = stack.pop()
@@ -194,6 +210,8 @@ def execute(code, calldata=b"", gas_limit=10_000_000):
                 return (f"invalid opcode 0x{op:02X}", b"", gas)
         except IndexError:
             return ("stack underflow", b"", gas)
+        except OutOfGas:
+            return ("out of gas", b"", gas)
         if len(stack) > 1024:
             return ("stack overflow", b"", gas)
         pc += 1

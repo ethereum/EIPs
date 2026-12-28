@@ -3,7 +3,8 @@
  * This is the status quo cell: bytecode interpreted at run time, with
  * everything a mainnet client must do — JUMPDEST analysis before the
  * first instruction, a dynamic destination check at every jump, a gas
- * charge and stack bounds check at every step, and 256-bit arithmetic
+ * charge and stack bounds check at every step, the charge for memory
+ * as it grows, and 256-bit arithmetic
  * carried in four 64-bit limbs.  Dispatch is a computed goto, the
  * respectable technique; the point of comparison is what
  * interpretation itself costs, so the interpreter must not be a
@@ -34,138 +35,28 @@ extern u8 MEM[];
 void __rt_return(const u8 *p, u64 n);
 void __rt_stop(void);
 void __rt_revert(void);
+void __rt_note(u64 v);
 void __rt_trap(const char *msg);
 
-typedef struct { u64 w[4]; } u256;     /* little-endian limbs */
 
+#include "u256.h"                      /* the 256-bit arithmetic */
+
+/* -DREPORT_GAS: print the gas used before the result (fuzz.py's oracle). */
+#ifdef REPORT_GAS
+#define DONE() __rt_note(gas)
+#else
+#define DONE() ((void)0)
+#endif
+
+#ifndef GAS_LIMIT
 #define GAS_LIMIT 10000000000UL
+#endif
 #define STACK_LIMIT 1024
 #define RSTACK_LIMIT 1024
 
 static u256 stk[STACK_LIMIT];
 static u32 rstack[RSTACK_LIMIT];
 static u8 jd[65536];                   /* JUMPDEST/CALLDEST bitmap */
-
-/* ---- 256-bit helpers ---------------------------------------------- */
-
-static int zero256(const u256 *a)
-{
-    return !(a->w[0] | a->w[1] | a->w[2] | a->w[3]);
-}
-
-static int lt256(const u256 *a, const u256 *b)
-{
-    for (int i = 3; i >= 0; i--) {
-        if (a->w[i] < b->w[i]) return 1;
-        if (a->w[i] > b->w[i]) return 0;
-    }
-    return 0;
-}
-
-static int slt256(const u256 *a, const u256 *b)
-{
-    u64 sa = a->w[3] >> 63, sb = b->w[3] >> 63;
-    if (sa != sb) return sa;
-    return lt256(a, b);
-}
-
-static void add256(u256 *r, const u256 *a, const u256 *b)
-{
-    u128 c = 0;
-    for (int i = 0; i < 4; i++) {
-        c += (u128)a->w[i] + b->w[i];
-        r->w[i] = (u64)c;
-        c >>= 64;
-    }
-}
-
-static void sub256(u256 *r, const u256 *a, const u256 *b)
-{
-    u128 br = 0;
-    for (int i = 0; i < 4; i++) {
-        u128 t = (u128)a->w[i] - b->w[i] - br;
-        r->w[i] = (u64)t;
-        br = (t >> 64) & 1;
-    }
-}
-
-static void mul256(u256 *r, const u256 *a, const u256 *b)
-{
-    u64 out[4] = {0, 0, 0, 0};
-    for (int i = 0; i < 4; i++) {
-        u128 carry = 0;
-        for (int j = 0; i + j < 4; j++) {
-            u128 t = (u128)a->w[i] * b->w[j] + out[i + j] + carry;
-            out[i + j] = (u64)t;
-            carry = t >> 64;
-        }
-    }
-    for (int i = 0; i < 4; i++) r->w[i] = out[i];
-}
-
-static void shl256(u256 *r, const u256 *a, u64 s)
-{
-    u256 t = {{0, 0, 0, 0}};
-    u64 limb = s >> 6, bit = s & 63;
-    for (int i = 3; (int)(i - limb) >= 0; i--) {
-        t.w[i] = a->w[i - limb] << bit;
-        if (bit && (int)(i - limb - 1) >= 0)
-            t.w[i] |= a->w[i - limb - 1] >> (64 - bit);
-    }
-    *r = t;
-}
-
-static void shr256(u256 *r, const u256 *a, u64 s)
-{
-    u256 t = {{0, 0, 0, 0}};
-    u64 limb = s >> 6, bit = s & 63;
-    for (u64 i = 0; i + limb < 4; i++) {
-        t.w[i] = a->w[i + limb] >> bit;
-        if (bit && i + limb + 1 < 4)
-            t.w[i] |= a->w[i + limb + 1] << (64 - bit);
-    }
-    *r = t;
-}
-
-/* Long division: fast path when both operands fit one limb (the
- * common case on mainnet), 256-step shift-subtract otherwise. */
-static void divmod256(u256 *q, u256 *rem, const u256 *a, const u256 *b)
-{
-    static const u256 z = {{0, 0, 0, 0}};
-    if (zero256(b)) { *q = z; *rem = z; return; }
-    if (!(a->w[1] | a->w[2] | a->w[3] | b->w[1] | b->w[2] | b->w[3])) {
-        *q = z; *rem = z;
-        q->w[0] = a->w[0] / b->w[0];
-        rem->w[0] = a->w[0] % b->w[0];
-        return;
-    }
-    u256 r = z, qq = z;
-    for (int i = 255; i >= 0; i--) {
-        shl256(&r, &r, 1);
-        r.w[0] |= (a->w[i >> 6] >> (i & 63)) & 1;
-        if (!lt256(&r, b)) {
-            sub256(&r, &r, b);
-            qq.w[i >> 6] |= 1UL << (i & 63);
-        }
-    }
-    *q = qq; *rem = r;
-}
-
-/* ---- memory and calldata (big-endian words) ------------------------ */
-
-static void load_word(u256 *r, const u8 *base, u64 len, const u256 *idx)
-{
-    u64 i = idx->w[0];
-    int far = (idx->w[1] | idx->w[2] | idx->w[3]) != 0;
-    for (int limb = 3; limb >= 0; limb--) {
-        u64 v = 0;
-        for (int b = 0; b < 8; b++) {
-            u64 at = i + (3 - limb) * 8 + b;
-            v = (v << 8) | ((!far && at < len) ? base[at] : 0);
-        }
-        r->w[limb] = v;
-    }
-}
 
 static u64 mem_index(const u256 *idx, u64 span)
 {
@@ -184,6 +75,7 @@ static void store_word(u64 i, const u256 *v)
 /* ---- gas ------------------------------------------------------------ */
 
 static const u8 GASTBL[256] = {
+    [0 ... 255] = 3,                    /* PUSH, DUP, SWAP and the rest */
     [0x00] = 0, [0x01] = 3, [0x02] = 5, [0x03] = 3, [0x04] = 5, [0x06] = 5,
     [0x10] = 3, [0x11] = 3, [0x12] = 3, [0x13] = 3, [0x14] = 3, [0x15] = 3,
     [0x16] = 3, [0x17] = 3, [0x18] = 3, [0x19] = 3, [0x1B] = 3, [0x1C] = 3,
@@ -195,13 +87,19 @@ static const u8 GASTBL[256] = {
     [0xD0] = 3, [0xD1] = 3, [0xD2] = 3, [0xD3] = 3, [0xD4] = 3, [0xD5] = 3,
     [0xD6] = 3, [0xD7] = 3, [0xD8] = 3, [0xD9] = 3, [0xDB] = 3, [0xDC] = 3,
     [0xE0] = 3, [0xE1] = 3, [0xE2] = 3,
-    /* PUSH/DUP/SWAP filled by the 3s below */
     [0x5F] = 2,
 };
 
 /* ---- the interpreter ------------------------------------------------ */
 
 #define NEED(n)  do { if (sp < (n)) __rt_trap("stack underflow"); } while (0)
+/* Memory must reach byte `end`: growing it costs 3 gas a word, and the
+ * square of the words over 512.  mwords: the words in use. */
+static u64 mwords;
+#define GROW(end) do { u64 w_ = ((end) + 31) >> 5; if (w_ > mwords) { \
+    gas += 3 * (w_ - mwords) + w_ * w_ / 512 - mwords * mwords / 512; \
+    mwords = w_; \
+    if (gas > GAS_LIMIT) __rt_trap("out of gas"); } } while (0)
 #define ROOM(n)  do { if (sp + (n) > STACK_LIMIT) __rt_trap("stack overflow"); } while (0)
 
 void evm_entry(void)
@@ -250,13 +148,13 @@ void evm_entry(void)
     }
 
 next:
-    if (pc >= CODE_LEN) __rt_stop();
+    if (pc >= CODE_LEN) { DONE(); __rt_stop(); }
     op = CODE[pc];
-    gas += GASTBL[op] ? GASTBL[op] : 3;
+    gas += GASTBL[op];
     if (gas > GAS_LIMIT) __rt_trap("out of gas");
     goto *J[op];
 
-op_stop:   __rt_stop();
+op_stop:   DONE(); __rt_stop();
 op_bad:    __rt_trap("invalid opcode");
 
 op_add:    NEED(2); add256(&stk[sp-2], &stk[sp-1], &stk[sp-2]); sp--; pc++; goto next;
@@ -309,10 +207,10 @@ op_cdload: NEED(1); load_word(&t, CALLDATA, CALLDATA_LEN, &stk[sp-1]);
 op_cdsize: ROOM(1); stk[sp] = (u256){{CALLDATA_LEN, 0, 0, 0}}; sp++;
            pc++; goto next;
 op_pop:    NEED(1); sp--; pc++; goto next;
-op_mload:  NEED(1); { u64 i = mem_index(&stk[sp-1], 32);
+op_mload:  NEED(1); { u64 i = mem_index(&stk[sp-1], 32); GROW(i + 32);
     u256 mi = {{i, 0, 0, 0}};
     load_word(&t, MEM, MEM_SIZE, &mi); stk[sp-1] = t; } pc++; goto next;
-op_mstore: NEED(2); { u64 i = mem_index(&stk[sp-1], 32);
+op_mstore: NEED(2); { u64 i = mem_index(&stk[sp-1], 32); GROW(i + 32);
     store_word(i, &stk[sp-2]); } sp -= 2; pc++; goto next;
 
 op_jump:   NEED(1); { u64 d = stk[sp-1].w[0];
@@ -381,7 +279,8 @@ op_returnsub: if (!rsp) __rt_trap("return stack underflow");
     pc = rstack[--rsp]; goto next;
 
 op_return: NEED(2); { u64 i = mem_index(&stk[sp-1], stk[sp-2].w[0]);
-    __rt_return(MEM + i, stk[sp-2].w[0]); }
+    if (stk[sp-2].w[0]) GROW(i + stk[sp-2].w[0]);
+    DONE(); __rt_return(MEM + i, stk[sp-2].w[0]); }
 op_revert: __rt_revert();
 
 /* ---- EVM64 twins: same stack, one-limb arithmetic ------------------- */
@@ -422,10 +321,12 @@ op_cdload64: NEED(1); { u64 i = stk[sp-1].w[0], v = 0;
     stk[sp-1].w[0] = v; stk[sp-1].w[1] = stk[sp-1].w[2] = stk[sp-1].w[3] = 0; }
     pc++; goto next;
 op_mload64: NEED(1); { u64 i = mem_index(&stk[sp-1], 32), v = 0;
+    GROW(i + 32);
     for (int b = 0; b < 8; b++) v = (v << 8) | MEM[i + 24 + b];
     stk[sp-1].w[0] = v; stk[sp-1].w[1] = stk[sp-1].w[2] = stk[sp-1].w[3] = 0; }
     pc++; goto next;
 op_mstore64: NEED(2); { u64 i = mem_index(&stk[sp-1], 32), v = stk[sp-2].w[0];
+    GROW(i + 32);
     for (int b = 0; b < 24; b++) MEM[i + b] = 0;
     for (int b = 0; b < 8; b++) MEM[i + 24 + b] = (u8)(v >> (8 * (7 - b))); }
     sp -= 2; pc++; goto next;

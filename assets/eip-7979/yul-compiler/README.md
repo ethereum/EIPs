@@ -30,7 +30,7 @@ backends differing only in how calls and returns are emitted:
 | program               | bytes saved | gas saved |
 |-----------------------|------------:|----------:|
 | square                |         18% |       14% |
-| sum of squares        |         24% |       16% |
+| sum of squares        |         24% |       17% |
 | abs                   |         12% |       10% |
 | fib (loop-heavy)      |          7% |        1% |
 | factorial (recursive) |         17% |       11% |
@@ -61,8 +61,7 @@ address plumbing at all.
 * `compile.py` — tokenizer, parser, and the two-backend code generator.
 * `run7979.py` — the interpreter: EVM subset plus `CALLSUB`,
   `CALLDEST`, `RETURNSUB`, with EIP runtime semantics and Yellow
-  Paper gas tiers.  (Memory expansion is not charged; both
-  compilations of a program use identical memory.)
+  Paper gas, memory expansion included.
 * `test_translator.py` — the closed loop and the comparison table.
 * `validator.py`, `opcodes.py` — the validation EIP's reference
   validator and its opcode table.  Exact copies: these assets must

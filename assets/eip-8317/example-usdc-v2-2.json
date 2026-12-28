@@ -1,0 +1,336 @@
+{
+    "$schema": "./storage-layout.schema.json",
+
+    "$comment": "The storage layout of the USDC proxy: the proxy's own two slots, followed by every variable of FiatTokenV2_2 (the implementation behind it), compiled with solc 0.6.12. All entries are in the storage of the account the file is applied to, which is the proxy. USDC uses the ZeppelinOS proxy, whose slots are keccak256 of a fixed string and are therefore described with the keccak256 scheme. FiatTokenV2_2 stores each account's balance in the lower 255 bits of the mapping value and a blacklist flag in the highest bit, so the mapping value is a bitfield.",
+
+    "compiler": {
+        "language": "Solidity",
+        "version": "0.6.12"
+    },
+
+    "context": {
+        "deployments": [
+            { "chainId": 1, "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" }
+        ]
+    },
+
+    "storage": [
+        {
+            "label": "implementation",
+            "type": "t_address",
+            "baseSlotDerivation": { "scheme": "keccak256", "namespaceId": "org.zeppelinos.proxy.implementation" },
+            "display": {
+                "label": "Implementation",
+                "description": "The contract that this proxy delegates calls to.",
+                "format": "addressName",
+                "template": "Implementation changed from {oldValue} to {newValue}"
+            }
+        },
+        {
+            "label": "admin",
+            "type": "t_address",
+            "baseSlotDerivation": { "scheme": "keccak256", "namespaceId": "org.zeppelinos.proxy.admin" },
+            "display": {
+                "label": "Proxy admin",
+                "description": "The account allowed to upgrade this proxy.",
+                "format": "addressName",
+                "template": "Proxy admin changed from {oldValue} to {newValue}"
+            }
+        },
+        {
+            "label": "_owner",
+            "slot": "0",
+            "type": "t_address",
+            "display": {
+                "label": "Owner",
+                "format": "addressName"
+            }
+        },
+        {
+            "label": "pauser",
+            "slot": "1",
+            "type": "t_address",
+            "display": {
+                "label": "Pauser",
+                "format": "addressName"
+            }
+        },
+        {
+            "label": "paused",
+            "offset": 20,
+            "slot": "1",
+            "type": "t_bool",
+            "display": {
+                "label": "Paused",
+                "format": "raw",
+                "template": [
+                    {
+                        "condition": { "==": [{ "var": "newValue" }, true] },
+                        "value": "All token transfers are paused"
+                    },
+                    {
+                        "value": "Token transfers are unpaused"
+                    }
+                ]
+            }
+        },
+        {
+            "label": "blacklister",
+            "slot": "2",
+            "type": "t_address",
+            "display": {
+                "label": "Blacklister",
+                "format": "addressName"
+            }
+        },
+        {
+            "label": "_deprecatedBlacklisted",
+            "slot": "3",
+            "type": "t_mapping(t_address,t_bool)",
+            "display": {
+                "label": "Deprecated blacklist flag of {key[0]}",
+                "keyFormats": [{ "format": "addressName" }],
+                "format": "raw"
+            }
+        },
+        {
+            "label": "name",
+            "slot": "4",
+            "type": "t_string_storage",
+            "display": {
+                "label": "Token name",
+                "format": "raw"
+            }
+        },
+        {
+            "label": "symbol",
+            "slot": "5",
+            "type": "t_string_storage",
+            "display": {
+                "label": "Token symbol",
+                "format": "raw"
+            }
+        },
+        {
+            "label": "decimals",
+            "slot": "6",
+            "type": "t_uint8",
+            "display": {
+                "label": "Decimals",
+                "format": "raw"
+            }
+        },
+        {
+            "label": "currency",
+            "slot": "7",
+            "type": "t_string_storage",
+            "display": {
+                "label": "Currency",
+                "format": "raw"
+            }
+        },
+        {
+            "label": "masterMinter",
+            "slot": "8",
+            "type": "t_address",
+            "display": {
+                "label": "Master minter",
+                "format": "addressName"
+            }
+        },
+        {
+            "label": "initialized",
+            "offset": 20,
+            "slot": "8",
+            "type": "t_bool",
+            "display": {
+                "label": "Initialized",
+                "format": "raw"
+            }
+        },
+        {
+            "label": "balanceAndBlacklistStates",
+            "slot": "9",
+            "type": "t_mapping(t_address,t_bitfield(BalanceAndBlacklistState))",
+            "display": {
+                "label": "Account {key[0]}",
+                "keyFormats": [{ "format": "addressName" }]
+            }
+        },
+        {
+            "label": "allowed",
+            "slot": "10",
+            "type": "t_mapping(t_address,t_mapping(t_address,t_uint256))",
+            "display": {
+                "label": "Allowance of {key[1]} granted by {key[0]}",
+                "keyFormats": [{ "format": "addressName" }, { "format": "addressName" }],
+                "format": "tokenAmount",
+                "params": { "tokenPath": "@.this" }
+            }
+        },
+        {
+            "label": "totalSupply_",
+            "slot": "11",
+            "type": "t_uint256",
+            "display": {
+                "label": "Total supply",
+                "format": "tokenAmount",
+                "params": { "tokenPath": "@.this" }
+            }
+        },
+        {
+            "label": "minters",
+            "slot": "12",
+            "type": "t_mapping(t_address,t_bool)",
+            "display": {
+                "label": "Minter status of {key[0]}",
+                "keyFormats": [{ "format": "addressName" }],
+                "format": "raw"
+            }
+        },
+        {
+            "label": "minterAllowed",
+            "slot": "13",
+            "type": "t_mapping(t_address,t_uint256)",
+            "display": {
+                "label": "Mint allowance of {key[0]}",
+                "keyFormats": [{ "format": "addressName" }],
+                "format": "tokenAmount",
+                "params": { "tokenPath": "@.this" }
+            }
+        },
+        {
+            "label": "_rescuer",
+            "slot": "14",
+            "type": "t_address",
+            "display": {
+                "label": "Rescuer",
+                "format": "addressName"
+            }
+        },
+        {
+            "label": "_DEPRECATED_CACHED_DOMAIN_SEPARATOR",
+            "slot": "15",
+            "type": "t_bytes32",
+            "display": {
+                "label": "Deprecated domain separator",
+                "format": "raw"
+            }
+        },
+        {
+            "label": "_authorizationStates",
+            "slot": "16",
+            "type": "t_mapping(t_address,t_mapping(t_bytes32,t_bool))",
+            "display": {
+                "label": "Authorization {key[1]} of {key[0]} used",
+                "keyFormats": [{ "format": "addressName" }],
+                "format": "raw"
+            }
+        },
+        {
+            "label": "_permitNonces",
+            "slot": "17",
+            "type": "t_mapping(t_address,t_uint256)",
+            "display": {
+                "label": "Permit nonce of {key[0]}",
+                "keyFormats": [{ "format": "addressName" }],
+                "format": "raw"
+            }
+        },
+        {
+            "label": "_initializedVersion",
+            "slot": "18",
+            "type": "t_uint8",
+            "display": {
+                "label": "Initialized version",
+                "format": "raw"
+            }
+        }
+    ],
+
+    "types": {
+        "t_address": { "encoding": "inplace", "decodeAs": "address", "label": "address", "numberOfBytes": "20" },
+        "t_bool": { "encoding": "inplace", "decodeAs": "bool", "label": "bool", "numberOfBytes": "1" },
+        "t_uint256": { "encoding": "inplace", "decodeAs": "uint", "label": "uint256", "numberOfBytes": "32" },
+        "t_uint8": { "encoding": "inplace", "decodeAs": "uint", "label": "uint8", "numberOfBytes": "1" },
+        "t_bytes32": { "encoding": "inplace", "decodeAs": "bytes", "label": "bytes32", "numberOfBytes": "32" },
+        "t_string_storage": { "encoding": "bytes", "decodeAs": "string", "label": "string", "numberOfBytes": "32" },
+        "t_mapping(t_address,t_bool)": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => bool)",
+            "numberOfBytes": "32",
+            "value": "t_bool"
+        },
+        "t_mapping(t_bytes32,t_bool)": {
+            "encoding": "mapping",
+            "key": "t_bytes32",
+            "label": "mapping(bytes32 => bool)",
+            "numberOfBytes": "32",
+            "value": "t_bool"
+        },
+        "t_mapping(t_address,t_mapping(t_bytes32,t_bool))": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => mapping(bytes32 => bool))",
+            "numberOfBytes": "32",
+            "value": "t_mapping(t_bytes32,t_bool)"
+        },
+        "t_bitfield(BalanceAndBlacklistState)": {
+            "encoding": "bitfield",
+            "label": "uint256 (balance and blacklist flag)",
+            "numberOfBytes": "32",
+            "bitranges": [
+                {
+                    "label": "balance",
+                    "bits": [254, 0],
+                    "type": "t_uint256",
+                    "display": {
+                        "label": "Balance",
+                        "format": "tokenAmount",
+                        "params": { "tokenPath": "@.this" }
+                    }
+                },
+                {
+                    "label": "blacklisted",
+                    "bit": 255,
+                    "type": "t_bool",
+                    "display": {
+                        "label": "Blacklisted",
+                        "format": "raw",
+                        "template": [
+                            {
+                                "condition": { "==": [{ "var": "newValue" }, true] },
+                                "value": "Account becomes blacklisted"
+                            },
+                            {
+                                "value": "Account is removed from the blacklist"
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        "t_mapping(t_address,t_bitfield(BalanceAndBlacklistState))": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => uint256)",
+            "numberOfBytes": "32",
+            "value": "t_bitfield(BalanceAndBlacklistState)"
+        },
+        "t_mapping(t_address,t_uint256)": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => uint256)",
+            "numberOfBytes": "32",
+            "value": "t_uint256"
+        },
+        "t_mapping(t_address,t_mapping(t_address,t_uint256))": {
+            "encoding": "mapping",
+            "key": "t_address",
+            "label": "mapping(address => mapping(address => uint256))",
+            "numberOfBytes": "32",
+            "value": "t_mapping(t_address,t_uint256)"
+        }
+    }
+}
