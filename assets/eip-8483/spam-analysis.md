@@ -22,7 +22,7 @@ It complements the [adversarial analysis](./adversarial-analysis.md), which meas
 
 ## Contract version
 
-We analyse the contract planned for `hegota-devnet-1` ([sys-asm#62](https://github.com/ethereum/sys-asm/pull/62) at `bc5fa024`), which charged a constant fee of 0.0005 ETH. The gas-only policy is the same contract without that fee. The contract in EIP-8483 has since changed: it charges no fee, its calls and constructors are non-payable, and it calls a newer version of the standalone leanXMSS verifier. The queue layout, the five-slot records, the request sizes and the consolidation path are unchanged.
+We analyse the contract planned for `hegota-devnet-1` ([sys-asm#62](https://github.com/ethereum/sys-asm/pull/62) at `bc5fa024`), which charged a constant fee of 0.0005 ETH. The gas-only policy is the same contract without that fee. The contract in EIP-8483 has since changed: it charges no fee, its non-system calls are non-payable, and it calls a newer version of the standalone leanXMSS verifier. The queue layout, the five-slot records, the request sizes and the consolidation path are unchanged.
 
 We measured gas under Glamsterdam rules ([EIP-8037](../../EIPS/eip-8037.md) state gas and the [EIP-7976](../../EIPS/eip-7976.md) calldata floor). The [adversarial analysis](./adversarial-analysis.md) measures the current contract on the Bogota execution spec, which also includes [EIP-2780](../../EIPS/eip-2780.md) and [EIP-8038](../../EIPS/eip-8038.md). Its spam measurements agree with ours. For a batched zero consolidation:
 
