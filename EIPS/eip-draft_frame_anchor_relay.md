@@ -7,7 +7,7 @@ status: Draft
 type: Standards Track
 category: Networking
 created: 2026-12-27
-requires: 7928, 8070, 8141, 8571
+requires: 7928, 8070, 8141
 ---
 
 <!--toc:start-->
@@ -131,7 +131,7 @@ These rules are verified by checking the proofs and running the validation prefi
 
 - **[EXECUTION-1] Valid proofs.** The claim of every proof frame holds.
 - **[EXECUTION-2] Successful validation.** Every frame of the prefix succeeds, and the prefix ends with the sender's approval of both execution and payment.
-- **[EXECUTION-3] Permitted operations.** The run uses only the storage, instructions and calls that EIP-8141 permits in the public mempool.
+- **[EXECUTION-3] Permitted operations.** The run uses only the storage, instructions and calls that the public mempool rules permit. EIP-8141 and its extensions define these rules, not this EIP.
 - **[EXECUTION-4] Same result for every block proposer.** The run starts without the block's beneficiary, or another address in its place, in the set of accessed addresses. No call in the prefix halts exceptionally, even if its caller handles the failure. A call to a precompile that fails counts as one that halts.
 
 #### Local rules
@@ -148,7 +148,7 @@ The blob sidecar and its cells are outside the scope of this EIP. A node handles
 
 - A node MUST send a frame transaction only if its own validation shows that the transaction is valid at the anchor of the message. The validation can be one against an earlier block whose result still holds because none of its inputs changed.
 - The anchor MUST be the node's head or an ancestor of it that the node has fully validated, and its timestamp MUST be at most `ANCHOR_WINDOW` before that of the node's head. It SHOULD be the node's current head. While a node still updates its pool for a new head, it can use the previous head for a message, if that is an ancestor of the new one.
-- When the head changes, a node SHOULD use the block-level access lists of the path to update its pool. A transaction needs a new run only if the path has a change of the sender's code, storage or Keystore state, or of the code of another account or a storage slot that its last run accessed. For any other transaction, the node only verifies the [state rules](#state-rules) at the new head. If the new head activates a fork, every transaction needs a new run.
+- When the head changes, a node SHOULD use the block-level access lists of the path to update its pool. A transaction needs a new run only if the path has a change of code or storage that its last run accessed. For any other transaction, the node only verifies the [state rules](#state-rules) at the new head. If the new head activates a fork, every transaction needs a new run.
 - A node MUST NOT announce a frame transaction whose deadline is less than `MIN_VALIDITY` after the timestamp of its head. It SHOULD keep such a transaction in its pool until the deadline.
 - A node omits from a `PooledTransactions` message a requested transaction that is not valid at the anchor.
 - A node MUST NOT send a new anchor for a transaction that it has already sent, unless the peer requests the transaction again.
@@ -164,22 +164,17 @@ Receiving a new chain head block requires reevaluation of the transactions in th
    - the anchor is the head or an ancestor of the head;
    - the timestamp of the anchor is at most `ANCHOR_WINDOW` before that of the head;
    - the same fork rules are active at both.
-2. **Sender.** If the path has a change of the sender's nonce, code or storage, [or of the sender's Keystore state](./eip-8571.md), drop it.
+2. **Sender.** If the path has a change of the sender's nonce, code or storage, drop it.
 3. **Known failure or duplicate.** If the payload hash is in the recent failures cache, drop it. If the receiver is checking the same payload for another peer, wait for the result first.
 4. **Local rules.** Verify all [local rules](#local-rules). On a violation, drop it.
 5. **Payload.** Verify all [payload rules](#payload-rules). On a violation, blame the peer, as it has no valid reason to send an invalid message payload.
-6. **State.** Drop the transaction if the path has a change of
-   - the code of the account that the sender delegates to; or
-   - the code at `EXPIRY_VERIFIER` or `FACTORY_ADDRESS`, and the prefix has an expiry verifier frame or a deploy frame, respectively.
-
-   Then verify all [state rules](#state-rules) at the head. On a violation, blame the peer, unless the transaction may have become invalid since the anchor. That is the case, and the receiver drops the transaction, if
+6. **State.** Verify all [state rules](#state-rules) at the head. On a violation, blame the peer, unless the transaction may have become invalid since the anchor. That is the case, and the receiver drops the transaction, if
    - the sender no longer has a [sufficient balance](#state-rules), and the path has a change of that balance; or
    - there is no longer [sufficient time before the deadline](#state-rules), but there was at the anchor.
 
 7. **Proofs.** If the peer is on [probation](#probation), take one run from the shared budget. If none is left, hold the transaction until there is. Then verify that the transaction has [valid proofs](#execution-rules). If it does not, add the payload hash to the recent failures cache and blame the peer.
 8. **Run.** Run the prefix against the state at the head, and end the run at the first violation of any [execution rule](#execution-rules). If there is none, the transaction passes, and a run that was taken from the shared budget is returned to it. Otherwise add the payload hash to the recent failures cache.
-TODO: Hey the step 9 text is written by a human being. Double and triple confirm changhing text in step 9.
-9. **Investigate**. For the canonical mempool compatible transactions, the full extend of the state readable during the validation run is fully predictable from the transaction payload itself. In such cases the peer can be blamed based on the fact the transaction is not valid at head and the accessible state was not modified since the anchor. However, if the validatoin accesses other storage slots, it is still possible to trace every accessed storage slot, compare its value with its history using the BAL information, and see if the state was legitimately modified between the anchor and the head. If there was not legitimate state change, blame the peer. This does not require a re-run against the head chain state, only a comparison of the accessed storage slots.
+9. **Investigate.** If the run failed, look up every storage slot and contract code it accessed in the block-level access lists of the path. If none of them changed, the transaction was already invalid at the anchor, so blame the peer. Otherwise it may have become invalid legitimately, so drop it and put the peer on [probation](#probation). An access that is itself forbidden does not count. This does not require a second run.
 
 A node MAY carry out steps 7 and 8 in parallel. If the proofs are invalid, the result of the run does not matter.
 
@@ -192,9 +187,9 @@ The **recent failures cache** holds the payload hashes of transactions that fail
 A peer is on **probation** until it has shown that it relays useful transactions. All peers on probation share one budget of failed runs, so that new identities do not add work.
 
 - A node MUST limit the failed runs that peers on probation cause together, whatever their number. It takes a run from the budget before it checks the proofs, since the result is not known then, and returns it if the transaction passes. It SHOULD allow `PROBATION_RATE`, and SHOULD NOT let more than one second of unused budget build up.
-- A peer that the node dialed itself is not on probation.
+- A peer that the node dialed itself does not start on probation.
 - A peer SHOULD leave probation once `PROBATION_EXIT` frame transactions have been included in the canonical chain that the node admitted from this peer first. Each transaction counts for one peer only.
-- A peer that connects again starts with a count of zero.
+- A peer that connects again or is put on probation starts with a count of zero.
 - If no budget is left, the node SHOULD hold the transaction, within the limits of step 1, instead of dropping it. When budget becomes available, it SHOULD pick an address range at random, then a peer within it, and then the oldest transaction that it holds from this peer. It handles this transaction again from step 1. The time that a transaction is held counts from its arrival.
 
 Probation is local to a node. It never causes blame, and it does not limit announcements or other transaction types.
@@ -209,8 +204,6 @@ This section replaces the section "Peer Handling" of EIP-8141.
 ### Keeping the path
 
 A node SHOULD keep the block-level access lists of all blocks whose timestamp is within `ANCHOR_WINDOW` of its head. A node that lacks some of them, for example after a restart, treats the anchors that need them as not usable. An anchor that is the head needs none.
-
-The access list of a block shows that the Keystore's storage changed, but not for which account, since the slots are hashes. A node finds the accounts from the events `SignerAdded` and `SignerRemoved` of the canonical Keystore, which name the account. EIP-8571 requires one for every change of a row. A node therefore SHOULD also keep these events, or the receipts that contain them, for the same blocks, including those on other branches. The count of rows in the access list is no substitute, because a transaction that replaces a row leaves it unchanged.
 
 ## Rationale
 
@@ -243,20 +236,21 @@ The receiver's head is `H`, and `H-1` is its parent. Unless stated otherwise, th
 | Case | Expected result |
 | --- | --- |
 | Anchor `H` | Blame |
-| Anchor `H-1`, `H` changes nothing of the sender | Blame |
+| Anchor `H-1`, `H` changes nothing that the run accesses | Blame |
 | Anchor `H-1`, `H` changes a storage slot of the sender | Drop without a run |
-| Anchor `H-1`, `H` changes a Keystore row of the sender | Drop without a run |
+| Anchor `H-1`, `H` changes a storage slot of another account that the run reads | Drop after one run, the peer is put on probation |
+| The same, the node dialed the peer, which then sends another transaction while no probation budget is left | Held |
 | Anchor `H-1`, `H` only sends one wei to the sender | Blame |
 | `tx.fees.max_fee` is zero | Blame |
 | Anchor `H-1`, `H` contains a transaction that deploys the sender of a transaction with a deploy frame | Drop without a run |
-| Anchor `H-1`, `H` deploys the authenticator that the run calls | Blame, since the transaction was not valid at `H-1` either |
-| A payload that failed because its authenticator is missing, from another peer after a new head deploys the authenticator | Run again |
+| Anchor `H-1`, `H` deploys a contract that the run calls | Drop after one run, the peer is put on probation |
+| A payload that failed because a contract is missing, from another peer after a new head deploys the contract | Run again |
 | Anchor `H-1`, the run reads a slot that validation is never permitted to read, and `H` changes that slot | Blame |
 | Anchor is a child of `H` that the receiver has not seen | Held, handled again once the child is validated |
 | Anchor is a hash of no block, and the receiver gets a new head during `MAX_HOLD_TIME` | Held, then blame |
 | Anchor is a hash of no block, and the receiver gets no new head during `MAX_HOLD_TIME` | Held, then dropped |
 | Anchor is a sibling of `H` whose access list the receiver has, neither block changes anything of the sender | Drop without a run |
-| Anchor is a sibling of `H`, only the sibling's branch has the authenticator that the run calls | Drop without a run |
+| Anchor is a sibling of `H`, only the sibling's branch has a contract that the run calls | Drop without a run |
 | Timestamp of the anchor 180 seconds before that of `H`, nothing of the sender changed | Blame |
 | Timestamp of the anchor 181 seconds before that of `H` | Drop without a run |
 | Anchor `H-1`, the access list of `H` is missing | Drop without a run |
@@ -272,7 +266,7 @@ The receiver's head is `H`, and `H-1` is its parent. Unless stated otherwise, th
 | A payload in the recent failures cache, from another peer | Drop without a run, no blame |
 | A blamed peer connects again and sends a frame transaction | Handled as from a peer on probation |
 | Head changes to a child of `H` that includes the transaction, after step 2 passed at `H` | Drop without blame |
-| Head changes during a run that fails at `H`, anchor `H`, the new head changes nothing of the sender | Blame after the restart |
+| Head changes during a run that fails at `H`, anchor `H`, the new head changes nothing that the run accesses | Blame after the restart |
 | A message without frame transactions has a block hash as its anchor | Protocol violation |
 | A transaction is removed for lack of space, then the sender sends another with the same nonce and fees before the deadline | Drop without a run |
 | A peer on probation sends a transaction that passes | The budget is as before |
@@ -286,9 +280,7 @@ The receiver's head is `H`, and `H-1` is its parent. Unless stated otherwise, th
 
 ### Blaming honest peers
 
-Take an honest peer that found a transaction valid at the anchor, and a receiver that reaches a run in step 8. All steps use the same head, and the same fork rules apply at the anchor and at that head. Both runs start with the same accessed addresses, since neither has a warm beneficiary. The anchor is the head or an ancestor of it. The sender's code, storage and Keystore state, and the code of the account it delegates to, did not change on the path. EIP-8141 permits a run to read no other storage. By induction over the run, each further contract that it calls existed at the anchor, or the call would have been a violation there, and its code is the same at the head. The rules on instructions forbid reading anything else that differs between the two blocks: the block context, balances and gas. The balance check of `APPROVE` passes for both, since both checked the balance against `max_fee`, which bounds the cost. Since `max_fee` is not zero, these checks also mean that the sender exists at both blocks. So the two runs are the same, and the peer would have seen the failure.
-
-The nonce, the balance and the conditions of the expiry verifier and deploy frames are blamed only when the path did not change what they depend on, and the deadline only against the timestamp of the anchor. An attacker cannot use an honest peer to deliver a transaction that gets the peer blamed, as the honest peer validates what it relays and names the block that it used.
+A peer is blamed for a failed run only if nothing that the run accessed has changed since the anchor. Validation is deterministic, so the same run would have failed at the anchor, and an honest peer would not have sent the transaction. The peer is blamed for the nonce, the balance or the deadline only if it was already wrong at the anchor.
 
 One rare case remains. An honest peer is blamed for an unknown anchor if it names a block that lost a reorganization and never reached the receiver.
 
@@ -307,6 +299,7 @@ This argument assumes that both clients implement the rules correctly.
 | Break a mempool rule late in the run | Blamed after one run |
 | Hide the failure in a deploy frame | Blamed after one run |
 | Change the sender's state, then send variants that passed before | Dropped by a lookup |
+| Change other state that the run reads, then send transactions that fail because of it | Dropped after one run, and the peer is put on probation |
 | Name an anchor on another branch | Dropped before any proof is checked |
 | Resend a failed payload from other identities | Dropped by a lookup |
 | Return with a new identity after each blame | Limited by the budget that peers on probation share |
@@ -316,7 +309,7 @@ The following costs remain:
 - **The probation budget.** An attacker with many identities can keep it in use, which costs the node up to `PROBATION_RATE` failed runs and delays honest new peers. A node SHOULD also limit how often it accepts new inbound connections, in particular from one address range.
 - **One failed run for each proven or dialed peer.** To prove an identity again, an attacker has to be the first to deliver `PROBATION_EXIT` more transactions that are included. They can be transactions of others, so a well-connected attacker earns this by relaying.
 - **Memory and bandwidth.** A peer can make a node receive transactions that it drops, and hold up to `MAX_HELD_BYTES` for `MAX_HOLD_TIME`, after which the peer is blamed if the anchors do not exist. Existing limits on messages apply.
-- **Transactions that become invalid.** An attacker can send valid transactions and then change the state of their senders in a block, or change it in each block to force nodes to run them again. This is not a failure of a peer. All mutable state that validation reads belongs to the sender, and a sender has one pending transaction, so each transaction that is invalidated or run again takes at least one write to the state of its sender. The attacker pays for each write on chain, and the cost grows in step with the effect. A change that lets one write affect the pending transactions of many senders would break this. `SETCODEFROM` ([EIP-8298](./eip-8298.md)) in a contract that many accounts delegate to is an example.
+- **Transactions that become invalid.** An attacker can send valid transactions and then change the state that they depend on. This is not the fault of a peer. The public mempool rules should only admit contracts, such as paymasters, that rarely change the validity of pending transactions. Otherwise, a single contract could put many honest peers on probation.
 - **Transactions that expire unpaid.** An attacker with many funded accounts can let a transaction of each expire. `MIN_VALIDITY` limits how often each account can do so, and a node's minimum fees decide whether it runs the transaction at all.
 - **Replacements.** Each replacement is a new valid transaction that nodes run, and at most one of them is paid for. The fee increase that EIP-8141 asks for limits their number, together with the balance of the sender.
 
