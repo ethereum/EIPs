@@ -29,19 +29,7 @@ requires: 7928, 8070, 8141, 8571
   - [Keeping the path](#keeping-the-path)
 - [Rationale](#rationale)
   - [Why a block hash](#why-a-block-hash)
-  - [Why nothing runs without a usable anchor](#why-nothing-runs-without-a-usable-anchor)
-  - [Why no old state is needed](#why-no-old-state-is-needed)
-  - [Why state is checked before proofs](#why-state-is-checked-before-proofs)
-  - [Why changed state means drop](#why-changed-state-means-drop)
-  - [Why a transaction needs a minimum validity](#why-a-transaction-needs-a-minimum-validity)
-  - [Why the window is three minutes](#why-the-window-is-three-minutes)
-  - [Why the prefix must not depend on the proposer](#why-the-prefix-must-not-depend-on-the-proposer)
-  - [Why failures of mempool rules are blamed too](#why-failures-of-mempool-rules-are-blamed-too)
-  - [Why the anchor must be on the receiver's chain](#why-the-anchor-must-be-on-the-receivers-chain)
   - [Why new peers share a budget](#why-new-peers-share-a-budget)
-  - [Why there is no exception for client bugs](#why-there-is-no-exception-for-client-bugs)
-  - [Why one anchor per message](#why-one-anchor-per-message)
-  - [Why the delivery messages](#why-the-delivery-messages)
 - [Backwards Compatibility](#backwards-compatibility)
 - [Test Cases](#test-cases)
 - [Security Considerations](#security-considerations)
@@ -228,91 +216,11 @@ The access list of a block shows that the Keystore's storage changed, but not fo
 
 ### Why a block hash
 
-The receiver needs to know whether it would compute the same result as the peer. An earlier proposal by Csaba Kiraly, "eth/XX - Relay Frame Validity Conditions", first showed how to attribute a failure this way, and this EIP follows its structure. There, the peer sends with each transaction the storage slots and code addresses that its validation read, and a hash of their values. The receiver compares the values with its own state.
-
-A block hash states the same with less:
-
-- **It is complete.** The state root in the block commits to every account and slot. A new kind of input, such as a Keystore row, needs no change to the message.
-- **It is small.** One hash serves all transactions of a message. It adds 33 bytes to `PooledTransactions`, and 35 to 37 bytes to `Transactions`, which gets an outer list. A list of slots and addresses costs from about 60 bytes for a transaction of an account without code to several kilobytes in the worst case.
-- **It leaves less to disagree on.** With lists, a difference between two clients in which reads they record can by itself make an honest peer look at fault. Here, blame does not depend on any record of a run.
-
-The price is that the receiver has to know the block. Values can be compared across any two states, also after a reorganization, while an unknown anchor makes the transaction wait, and one on another branch gets it dropped. Nodes are on different heads for a short time around each new block. A transaction that is dropped then can be fetched again.
-
-### Why nothing runs without a usable anchor
-
-A malicious peer chooses what it sends. If a missing or unusable anchor led to a run under a rate limit, every attacker would use that path. With this rule, an anchor that is false, old or unknown gets the transaction dropped before any proof is checked. Honest peers lose little by it, since they revalidate their pool at each head and can name it.
-
-### Why no old state is needed
-
-The receiver never runs a transaction against the anchor's state. It only needs to know what changed since, and the block-level access lists of the last three minutes say so. That is about 15 blocks of 12 seconds. At the average of about 90 KiB that EIP-7928 reports for a compressed list, they take about 1.4 MB, or more if they are kept uncompressed, and EIP-7928 already requires nodes to keep them for much longer. A node can keep an index from an address to the last block that changed it, which turns the checks into lookups.
-
-A node without any of these lists can still take part. It accepts the anchor that is its own head.
-
-### Why state is checked before proofs
-
-Proofs can take nearly all of `MAX_VERIFY_GAS`, and `tx.sender` is not authenticated until the prefix has run. An attacker could otherwise name any account whose balance has just changed, for example that of a recipient of withdrawals, attach many valid proofs, and have the transaction dropped without blame after all of them were checked. With the state checked first, every drop for changed state comes before the expensive work, and a transaction whose proofs are checked can only pass or get the peer blamed. The checks before the proofs read a few accounts.
-
-### Why changed state means drop
-
-[ERC-7562](./eip-7562.md) has peers send the block hash that a user operation was verified against. If the operation fails at the receiver's head, the receiver retries it at that block, and disconnects the peer only if it fails there too. This leaves a gap. An attacker changes the state of one account in one block. Every transaction of that account that passes before the change and fails after it then costs the receiver two runs, and nobody is to blame. There is no limit to how many such transactions the attacker can make. Checking for changes first makes each of them cost a lookup.
-
-The check before the run looks at all storage of the sender, since the slots that a run will read are not known yet. It can drop a transaction whose own inputs did not change. That only happens when the anchor is not the head, and a later request solves it.
-
-A change of balance alone does not count, as long as the balance still covers `max_fee`. Otherwise anyone could delay the transactions of an account by sending it one wei in each block.
-
-### Why a transaction needs a minimum validity
-
-A transaction that expires before a block includes it costs its sender nothing, and the sender can then send another one. With a deadline a few seconds ahead and a low tip, one account could make every node run its code again and again for free. `MIN_VALIDITY` gives builders time to include the transaction, and limits how often an account can repeat this. The check needs no run.
-
-The sender of a message measures from the anchor, so the rule gives both peers the same result, and a violation is the peer's fault. A transaction that crosses the limit on the way is dropped without blame. A wallet should set the deadline later than `MIN_VALIDITY` requires, so that the transaction has time to spread. A transaction that needs a shorter deadline can go to a builder directly.
-
-A low tip is not a violation. Each node decides for itself which [minimum fee](#local-rules) makes a transaction worth a run.
-
-### Why the window is three minutes
-
-Honest peers are rarely more than a block or two apart. The window leaves room for missed slots and slow nodes at little cost, since a longer window causes no more work that goes unblamed. It is measured between the timestamps of two blocks, so that clocks do not matter and a chain that stalls does not make its own head too old. It is an upper limit. A receiver that lacks part of it drops more transactions, so a sender should name its newest head.
-
-### Why the prefix must not depend on the proposer
-
-The beneficiary of a block is warm from the start of a transaction ([EIP-3651](./eip-3651.md)). An access to it costs less, and a call that receives less gas can run out of it and change the result. Two nodes that simulate with different beneficiaries could then disagree on the same state. The rule that requires the [same result for every block proposer](#execution-rules) removes the difference.
-
-### Why failures of mempool rules are blamed too
-
-If only failures by consensus were blamed, an attacker would spend nearly all of `MAX_VERIFY_GAS` and then execute a forbidden instruction, or return without approval. The [execution rules](#execution-rules) therefore include those of the mempool, and a peer vouches for all of them. ERC-7562 makes the same distinction between network-wide rules, which hurt the reputation of a peer, and local rules, which do not.
-
-### Why the anchor must be on the receiver's chain
-
-A run can call contracts that are known only after the run, such as an authenticator of the Keystore. On one chain, the code of a deployed contract does not change, so a contract that a run used at the anchor is the same at every later block. On another branch it can be missing. An honest peer would then send a transaction that is valid on its branch and fails on that of the receiver. The block hash shows that the anchor is on another branch, so the receiver drops the transaction without a run.
-
-The cost is that nodes on different branches do not relay frame transactions to each other until they agree on the head. Such a transaction can be fetched again.
+A block hash commits to the whole state in 32 bytes, and the block-level access lists show what changed since that block, so the receiver never needs old state. An earlier proposal by Csaba Kiraly, "eth/XX - Relay Frame Validity Conditions", first showed how to attribute failures this way. It sends the storage slots and code that validation read, with a hash of their values. That works without a shared block, but a peer that sends no condition or a wrong hash cannot be blamed.
 
 ### Why new peers share a budget
 
-Blame costs an attacker an identity, and identities are free. A limit for each peer, or an equal share for each peer, grows with the number of identities. A budget that all unproven peers share does not.
-
-A peer leaves probation with transactions that were paid for on chain, not with time, since waiting is free too. Any failed run gets the peer disconnected, and it loses its count. The failed runs that a node performs are therefore at most those of the shared budget, one for each time that it dials a peer, and one for every `PROBATION_EXIT` included transactions. This needs both limits on the count: if a transaction counted for every peer that delivers it, or if a peer kept its count after a failed run, one set of payments would buy many failed runs.
-
-An attacker can use up the budget. Honest peers on probation then wait, but transactions still arrive through dialed and proven peers. Transactions are held rather than dropped when the budget is used up, since otherwise the peer that sends most often gets nearly all of it. Picking by address range keeps an attacker with many identities on few ranges from taking the whole budget. It does not help against one with many ranges.
-
-Runs that pass are returned to the budget. A valid transaction is work that the node does anyway, since its other peers deliver the transaction too. If it counted, an attacker could use up the budget with valid transactions and never be blamed.
-
-At `MAX_VERIFY_GAS`, 10 failed runs per second are 1,000,000 gas per second. How a peer proves itself does not affect other nodes, so this EIP requires only that the budget exists.
-
-### Why there is no exception for client bugs
-
-A client that evaluates the payload, state or execution [rules](#rules) differently from its peers disconnects them, or is disconnected by them. This is intended. These rules are as much a part of the protocol as the encoding of a message, and a node that does not follow them has no place in the public mempool. A limit on disconnects would protect the faulty client at the expense of the others, and would let an attacker stay connected once it is reached.
-
-A node does not have to refuse connections from identities that it has blamed. A new identity is free, so a blamed one is worth no less. Dialing is different, since a dialed peer is not on probation. The node chooses whom it dials, so it waits before it dials such a peer again.
-
-### Why one anchor per message
-
-The transactions of a message were validated at different times, but this does not call for different anchors. An anchor says where a transaction is valid, not where it was run. With the access list of a new block, a node moves almost all of its pool to the new head by lookups.
-
-What remains are the transactions whose sender's code or storage changed, or that use other code that changed. An older anchor does not help them. A receiver at the new head finds the same change on the path, and drops most of them without a run. An older anchor would only help with receivers that have not reached the new head yet, which is a short time. A list of anchors, or one for each transaction, would make every message more complex for that.
-
-### Why the delivery messages
-
-A node validates a transaction after it has received it in full, and both messages that deliver transactions carry the anchor. Announcements go to many more peers, and an anchor there would save nothing that the receiver can check before it knows the sender.
+Identities are free, so a limit per peer grows with the number of identities that an attacker creates. A budget that all unproven peers share does not. A peer leaves probation by delivering transactions that were paid for on chain, not by waiting, since waiting is free too.
 
 ## Backwards Compatibility
 
