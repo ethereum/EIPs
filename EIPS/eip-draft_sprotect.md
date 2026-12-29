@@ -1,7 +1,7 @@
 ---
 title: Frame-Scoped SSTORE Write Firewall
 description: Opcode that makes persistent storage slot ranges read-only for descendant call frames; transient storage is unaffected
-author: bernalli (@bernalli)
+author: Samuele Martinalli (@bernalli)
 discussions-to: https://ethereum-magicians.org/t/new-eip-frame-scoped-sstore-write-firewall-sprotect/31016
 status: Draft
 type: Standards Track
