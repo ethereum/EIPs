@@ -2,7 +2,7 @@
 title: SHAKE Beacon Block Root in the EVM
 description: Expose SHAKE256/320 beacon chain roots in the EVM
 author: Tomislav Glavaš (@tomoglava)
-discussions-to: <URL>
+discussions-to: https://ethereum-magicians.org/t/shake-beacon-block-root-in-the-evm/31036
 status: Draft
 type: Standards Track
 category: Core
