@@ -17,7 +17,7 @@ This working draft awaits an EIP number, a discussion link, and deployment param
 
 ## Motivation
 
-System contracts can keep shared state in the registry across runtime upgrades. [EIP-8394](./eip-8394.md) uses it to preserve validator and builder occupancy when replacing the deposit contract.
+System contracts can keep shared state in the registry across runtime upgrades.
 
 ## Specification
 
