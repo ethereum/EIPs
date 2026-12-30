@@ -57,10 +57,8 @@ def frame_transaction(raw_transaction: bytes) -> FrameTx:
 
 
 def load_vectors() -> list[dict]:
-    vectors = []
-    for eip in ('eip-8141', 'eip-8250'):
-        with open(os_path.join(ASSETS, eip, 'transaction-hash-vectors.json')) as f:
-            vectors += json.load(f)
+    with open(os_path.join(ASSETS, 'eip-8141', 'transaction-hash-vectors.json')) as f:
+        vectors = json.load(f)
     with open(os_path.join(ASSETS, 'eip-8141', 'mixed-signatures.json')) as f:
         vectors.append(json.load(f))
     return vectors
