@@ -1,0 +1,21 @@
+name = "sighash"
+defaultTargets = ["SigHash"]
+
+[leanOptions]
+autoImplicit = false
+linter.all = true
+linter.missingDocs = false
+linter.unusedVariables.analyzeTactics = true
+
+[[require]]
+name = "lean-crypto-hash"
+git = "https://github.com/kim-em/lean-crypto-hash"
+rev = "v4.37.1"
+
+[[lean_lib]]
+name = "SigHash"
+
+[[lean_exe]]
+name = "sig_hash"
+root = "Main"
+allowNonModules = true

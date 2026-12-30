@@ -1,0 +1,16 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/kim-em/lean-crypto-hash",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "312f63cf3397b22b82a9e3238fb7d0a56c4b162a",
+   "name": "«lean-crypto-hash»",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "v4.37.1",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
+ "name": "sighash",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}
