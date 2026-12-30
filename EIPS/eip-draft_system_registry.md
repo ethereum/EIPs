@@ -12,11 +12,11 @@ created: 2026-12-24
 
 The System Registry maps 32-byte keys to 32-byte values. Anyone can read it. The system caller grants write access to designated system contracts, such as a validator deposit contract.
 
-This working draft awaits an EIP number, confirmed standalone authorship, a discussion link, and deployment parameters.
+This working draft awaits an EIP number, a discussion link, and deployment parameters.
 
 ## Motivation
 
-System contracts can keep shared state in the registry across runtime upgrades. [EIP-8394](./eip-8394.md) uses it to preserve validator public-key registrations when replacing the deposit contract.
+System contracts can keep shared state in the registry across runtime upgrades. [EIP-8394](./eip-8394.md) uses it to preserve validator and builder occupancy when replacing the deposit contract.
 
 ## Specification
 
@@ -106,45 +106,23 @@ function writeAuthority(address writer, bool enabled) internal {
 the zero-extended writer address. Only an authority word equal to one
 permits a value write.
 
-All keys are valid. An unset value reads zero, and writing zero clears it. Both setters perform a storage write even when the word is unchanged, so they fail in a static context. The constructor grants the system caller write access. The system caller can revoke its own grant while retaining administration. Every enabled writer can change any key.
-
 The 32-byte suffixes retain the accepted fixture's two-word EVM hash input. The consensus layer uses domains for a different encoding. Shortening these suffixes would change existing slot addresses and require a migration. [Consensus domain computation](https://github.com/ethereum/consensus-specs/blob/b0ed6f5e2ab2394043b97d2c45f70fc1d4f79dc5/specs/phase0/beacon-chain.md#compute_domain).
 
-<a id="fork-transition"></a>
+### Writer Permission Management
 
-### Deployment and migration
+Only `SYSTEM_ADDRESS` can call `setAuthority(address,bool)`. Calling
+`setAuthority(writer, true)` lets that address use `setValue` on any
+key. Calling `setAuthority(writer, false)` revokes that permission.
+Neither call changes existing registry values.
 
-The activating fork pins the registry address, initialization code and runtime bytecode.
-Deploy with zero value. The initialization code must store word one at the
-writer authority slot for `SYSTEM_ADDRESS`. Value slots and all other writer slots
-start at zero. Before enabling
-any registry system calls, verify that the runtime bytecode at the pinned
-address matches the fork's pin. A mismatch invalidates activation. The pinned
-code must remain at that address until an explicit fork migration.
+To replace a writer, revoke the old address's permission and grant the
+new address permission. The system caller can revoke its own write
+permission and still administer grants.
 
-Ordinary registry calls rely on this deployment invariant. Callers still check
-success and the exact output size (32 bytes for reads and zero for writes and
-grants). A failed required fork call invalidates the block and rolls back the
-transition.
+### Fork transition
 
-#### Persistent validator and builder entries
-
-At H* (Bogota), coverage starts with the first
-[EIP-8483](./eip-8483.md) dequeue. Use the system caller’s initial writer grant. Record each forwarded validator or builder PQ public key as
-spent by writing word one under its role-specific application key.
-Validator consolidations supply no PQ public key, and original FIFO
-records are forwarded unchanged.
-
-These values persist when writer grants or consumer contracts change.
-The registry uses the same storage rules for both roles. Application key derivation and coverage remain the responsibility of the consuming fork.
-
-#### Replacing a writer
-
-Preserve the registry account and its values. When a writer address changes,
-disable its old write path, revoke its grant and grant the new address before
-opening it to writes. For code changes at the same address, review the new code
-before it accepts writes because the grant follows the address. Replacing the
-registry itself requires an explicit fork migration that preserves its state.
+At the Izar fork, predeploy the System Registry with an initial writer
+grant for `SYSTEM_ADDRESS`.
 
 ## Rationale
 
@@ -156,13 +134,15 @@ The fork must specify the deployment address and account prestate and establish 
 
 ## Test Cases
 
-Exercise zero and maximum keys, unrestricted reads, exact dispatch and length checks, nonzero value, and invalid address and boolean words. Cover independent keys, multiple writers, same-value writes, clear-to-zero, revocation and regrant, system self-revocation, and static calls to each setter. Check that successful calls change only the selected entry and failed calls roll back. Rehearse grant transfer with a live consumer and compare returned words and storage against the shared runtime vectors.
+Exercise zero and maximum keys, unrestricted reads, exact dispatch and length checks, nonzero value, and invalid address and boolean words. Cover independent keys, multiple writers, same-value writes, clear-to-zero, revocation and regrant, system self-revocation, and static calls to each setter. Check that successful calls change only the selected entry and failed calls roll back. Test grant transfer with a consumer, populated pre-state installation, and identical storage roots for the same key set. Verify that the first block's BAL has no entries solely from the allocation.
 
 ## Reference Implementation
 
-The GEAS [runtime](https://github.com/ethereum/sys-asm/blob/4f7bc49656fa55dab4c2ec8ef5dedada2159ebb6/src/pq_registry/main.eas)
-and [constructor](https://github.com/ethereum/sys-asm/blob/4f7bc49656fa55dab4c2ec8ef5dedada2159ebb6/src/pq_registry/ctor.eas)
-implement the fixed-width interface and the initial system writer grant.
+[sys-asm PR #67](https://github.com/ethereum/sys-asm/pull/67) provides
+the 191-byte registry runtime and the constructor that seeds the system
+writer grant. The reference revision is
+[`bfc4d0fa`](https://github.com/ethereum/sys-asm/pull/67/commits/bfc4d0fad901027ef829bdcd86a3a2c6a1305571).
+Source and bytecode are under `src/registry/` and `bytecode/registry/`.
 
 ## Security Considerations
 
