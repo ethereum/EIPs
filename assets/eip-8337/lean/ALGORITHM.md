@@ -1,6 +1,6 @@
 # The reference algorithm: Python beside Lean
 
-`validator.py` is the reference.  `EIP8337/Algorithm.lean` is the form
+[`validator.py`](../validator.py) is the reference.  [`EIP8337/Algorithm.lean`](EIP8337/Algorithm.lean) is the form
 of it that the proofs are about.  This page sets the two side by side,
 part by part, so that they can be checked against each other.  Both
 excerpts are copied from the files by a script.

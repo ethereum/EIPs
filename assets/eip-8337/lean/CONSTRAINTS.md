@@ -1,6 +1,6 @@
 # The constraints of EIP-8337, in Lean
 
-The formal statement is `EIP8337/Spec.lean`.  This page sets each part
+The formal statement is [`EIP8337/Spec.lean`](EIP8337/Spec.lean).  This page sets each part
 of it beside the EIP's words and reads the Lean aloud.  The Lean here
 is copied from that file.
 
@@ -285,7 +285,7 @@ structure Valid (code : Code) (limit : Nat) : Prop where
 
 ## What is proven
 
-With `Ref.validate` the reference algorithm (`EIP8337/Algorithm.lean`):
+With `Ref.validate` the reference algorithm ([`EIP8337/Algorithm.lean`](EIP8337/Algorithm.lean)):
 
 ```lean
 theorem sound        : Ref.validate code limit = true → Valid code limit
@@ -294,7 +294,7 @@ theorem validate_iff : Ref.validate code limit = true ↔ Valid code limit
 ```
 
 If the algorithm accepts the code, the code is valid.  If the code is
-valid, the algorithm accepts it.  The three are in `EIP8337/Main.lean`,
+valid, the algorithm accepts it.  The three are in [`EIP8337/Main.lean`](EIP8337/Main.lean),
 and Lean reports that each rests on its three standard axioms and
 nothing else.
 
@@ -305,7 +305,7 @@ Lean checks every step of the proofs.  What is left to trust is:
 * **Lean itself.**  Its checker is small and widely relied on.
 * **That the definitions above say what the EIP's English says.**
   They are written to be read beside it, as on this page.
-* **That the algorithm in Lean is the algorithm in `validator.py`.**
+* **That the algorithm in Lean is the algorithm in [`validator.py`](../validator.py).**
   It is a transcription, tested to give the same verdict on the shared
   vectors and on twenty thousand random programs.
 * **That every execution of the EVM follows a path.**  An execution

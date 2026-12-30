@@ -1,0 +1,16 @@
+{
+    "challenge_module": "SigHash.Statements",
+    "solution_module": "SigHash.Proof.Theorems",
+    "theorem_names": [
+        "SigHash.payload_root_reduction",
+        "SigHash.compute_sig_hash_40_reduction",
+        "SigHash.compute_sig_hash_40_of_signed_content",
+        "SigHash.compute_sig_hash_40_isSome_iff",
+        "SigHash.signed_frame_eq_iff"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+    ]
+}
