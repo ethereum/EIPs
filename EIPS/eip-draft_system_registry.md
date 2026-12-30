@@ -1,4 +1,5 @@
 ---
+eip: 8591
 title: System Registry
 description: A system-administered registry of 32-byte values with explicit writer grants
 author: Francesco Risitano (@frisitano)
