@@ -173,8 +173,8 @@ object "DefaultAccount" {
         function typedDataHash(structHash) -> hash {
             // keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)")
             mstore(0, 0x8b73c3c69bb8fe3d512ecc4cf759cc79239f7b179b0ffacaa9a75d522b39400f)
-            // keccak256("LeanAccount")
-            mstore(32, 0x2bf0010ad316216350c677181a0ed95f739905425fb9832d1d9fea01eb7fa913)
+            // keccak256("EIP-8573 Account")
+            mstore(32, 0x86997b2bab9cb0a94e134b7971a778b75e54cd53a29af1bb4a10c7babe5716b6)
             // keccak256("1")
             mstore(64, 0xc89efdaa54c0f20c7adf612882df0950f5a951637e0307cdcb4c672f298b8bc6)
             mstore(96, chainid())
