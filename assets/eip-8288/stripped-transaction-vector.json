@@ -5,6 +5,7 @@
   "payloadRoot": "0xd0e00fc6f673fce775528ed06a42e611e072e9f4a25293ccb626fb3bf62daf9bc45b99126051da30",
   "wideSigHash": "0x8a18ee4dfcee910eae3be858fb73061fe5f6e30baaf4f4376f310150465f8c06451a58cc6d9723b6",
   "txHash": "0x8a18ee4dfcee910eae3be858fb73061fe5f6e30baaf4f4376f310150465f8c06",
+  "transactionTrieValue": "0x06e5190e3e59cccaab6a77ffd126e91c69aa49e77caba96e5d4f25b5f026271ed5ad8b2940e291c48f",
   "strippedFrameFloorGas": 334784,
   "dependencies": [
     {
