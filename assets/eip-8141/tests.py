@@ -75,6 +75,41 @@ def test_vectors():
         assert '0x' + compute_tx_hash(tx).hex() == vector['txHash']
 
 
+def test_remerkleable():
+    import ssz_tx_hashes
+    from remerkleable.byte_arrays import hash_tree_root
+
+    for vector in load_vectors():
+        tx = frame_transaction(bytes.fromhex(vector['rawTransaction'][2:]))
+        assert '0x' + ssz_tx_hashes.compute_sig_hash_40(tx).hex() == vector['wideSigHash']
+        ssz_tx = ssz_tx_hashes.ssz_transaction(tx)
+        assert '0x' + hash_tree_root(ssz_tx)[:32].hex() == vector['payloadHash']
+        if 'txRoot' in vector:
+            assert ['0x' + hash_tree_root(proof).hex() for proof in ssz_tx.proofs] == vector['proofRoots']
+            assert '0x' + hash_tree_root(ssz_tx.proofs).hex() == vector['proofsRoot']
+            assert '0x' + hash_tree_root(ssz_tx).hex() == vector['txRoot']
+
+    with open(os_path.join(ASSETS, 'eip-8141', 'receipt-vectors.json')) as f:
+        receipts = json.load(f)
+    for vector in receipts:
+        receipt = ssz_tx_hashes.ssz_receipt(
+            int(vector['cumulativeGasUsed'], 16),
+            bytes.fromhex(vector['payer'][2:]),
+            [
+                ssz_tx_hashes.BasicFrameReceipt(
+                    status=int(frame['status'], 16),
+                    gas_used=ssz_tx_hashes.FrameGasAmounts(
+                        execution=int(frame['gasUsed']['execution'], 16),
+                        state=int(frame['gasUsed']['state'], 16),
+                    ),
+                    logs=[ssz_tx_hashes.Log.from_obj(log) for log in frame['logs']],
+                )
+                for frame in vector['frameReceipts']
+            ],
+        )
+        assert '0x' + hash_tree_root(receipt).hex() == vector['receiptRoot']
+
+
 def test_lean_model():
     vectors = load_vectors()
     txs = [frame_transaction(bytes.fromhex(vector['rawTransaction'][2:])) for vector in vectors]
@@ -95,6 +130,8 @@ def test_lean_proofs():
 
 if __name__ == '__main__':
     test_vectors()
+    if '--remerkleable' in sys.argv:
+        test_remerkleable()
     if '--lean' in sys.argv:
         test_lean_model()
         test_lean_proofs()
