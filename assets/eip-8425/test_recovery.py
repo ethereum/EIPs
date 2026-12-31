@@ -39,7 +39,7 @@ CONTEXT = Context(chain_id=1, recovery_active=True, payer=SPONSOR)
 SOURCE_ACCOUNT = Account(nonce=1, code=CODE, storage={1: 100})
 WITNESS_CONTEXT = CONTEXT.chain_id.to_bytes(32, "big") + NONCE + SOURCE
 REQUEST = CONTEXT.chain_id.to_bytes(32, "big") + ACCOUNT + FRAME_HEADER
-CLAIM_DIGEST = bytes.fromhex("88479d5f2a1d05a532d995fa18c4ab0e1725ef0543572b3ebb9f4d7ecbbaf8f6")
+CLAIM_DIGEST = bytes.fromhex("db93aca1cb3d8a7642d404c82e7f983c81d110d9a2df2cabeb2c9bf5d39dd004")
 ZK_DIR = Path(__file__).resolve().parent / "zk"
 
 

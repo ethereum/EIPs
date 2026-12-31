@@ -11,8 +11,8 @@ RUN set -eu; \
     echo "100b597d605b706bec94e1d32bfaaf5851df8d75173f986d4b56a3e90916be53  /tmp/rust.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/rust.tar.gz -C "$toolchain"; \
     printf '[default_versions]\nrust = "1.97.0"\n' > "$RISC0_HOME/settings.toml"; \
-    curl -fsSL --retry 3 https://github.com/risc0/risc0/releases/download/v3.1.0/cargo-risczero-x86_64-unknown-linux-gnu.tgz -o /tmp/tools.tgz; \
-    echo "415ca205d4408f5d768b9e4d623f2aac6b869329a6cf965f0c57a88a6dbb5871  /tmp/tools.tgz" | sha256sum -c -; \
+    curl -fsSL --retry 3 https://github.com/risc0/risc0/releases/download/v3.2.0/cargo-risczero-x86_64-unknown-linux-gnu.tgz -o /tmp/tools.tgz; \
+    echo "76a7b1459ebbf5ec664f8ab4d7b8d69735eaa993ec0fa444156e581aec03dbfc  /tmp/tools.tgz" | sha256sum -c -; \
     tar -xzf /tmp/tools.tgz -C /usr/local/bin; \
     rm /tmp/rust.tar.gz /tmp/tools.tgz
 COPY Cargo.toml Cargo.lock ./
