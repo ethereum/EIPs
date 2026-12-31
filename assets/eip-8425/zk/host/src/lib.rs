@@ -83,7 +83,7 @@ fn pinned_recursion_controls() {
 
     assert_eq!(
         ALLOWED_CONTROL_ROOT.to_string(),
-        "e6feef13db7aed4a731c7b0852de1f5c89b137726073f625d05333184d3a551d"
+        "361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775"
     );
     let expected_ids = risc0_zkvm::ALLOWED_CONTROL_IDS
         .iter()
@@ -92,6 +92,6 @@ fn pinned_recursion_controls() {
     let bytes = hex::decode(OUTER_CONTROL_IDS.lines().collect::<String>()).unwrap();
     assert_eq!(
         Impl::hash_bytes(&bytes).to_string(),
-        "c4f876ad6fbc09316f20dee62e51b33bb98097489b2194738987dd50cc1a5c56"
+        "803fd9ac8257ccc709624a6d01b8b969668e88ca9889883df46ad8b62371c33b"
     );
 }
