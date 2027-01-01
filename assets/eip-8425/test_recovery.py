@@ -17,7 +17,7 @@ from unittest.mock import Mock, patch
 from eth_hash.auto import keccak
 
 from generate_vector import vector_witness
-from witness import encode_seed_witness, mnemonic_seed, parse_path
+from witness import encode_presale_witness, encode_seed_witness, mnemonic_seed, parse_path
 
 from recovery import (
     Account, Context, ExceptionalHalt, FrameGas, InvalidRecoveryFrame, OutOfGas,
@@ -39,7 +39,7 @@ CONTEXT = Context(chain_id=1, recovery_active=True, payer=SPONSOR)
 SOURCE_ACCOUNT = Account(nonce=1, code=CODE, storage={1: 100})
 WITNESS_CONTEXT = CONTEXT.chain_id.to_bytes(32, "big") + NONCE + SOURCE
 REQUEST = CONTEXT.chain_id.to_bytes(32, "big") + ACCOUNT + FRAME_HEADER
-CLAIM_DIGEST = bytes.fromhex("db93aca1cb3d8a7642d404c82e7f983c81d110d9a2df2cabeb2c9bf5d39dd004")
+CLAIM_DIGEST = bytes.fromhex("1554859e3a982cfa7e683ce518bcbc6b3caba0b6c92c97661df9a9d3ba78cdf6")
 ZK_DIR = Path(__file__).resolve().parent / "zk"
 
 
@@ -74,14 +74,14 @@ class WalletInputTests(unittest.TestCase):
                          "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e5349553"
                          "1f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04")
 
-    def test_witness_cli_requires_path(self):
+    def test_witness_cli_requires_derivation(self):
         result = subprocess.run(
             [sys.executable, ZK_DIR.parent / "witness.py", "--chain-id", "1", "--nonce", "0",
              "--source", SOURCE.hex()],
             stdin=subprocess.DEVNULL, capture_output=True, start_new_session=True,
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn(b"required: --path", result.stderr)
+        self.assertIn(b"--path --presale is required", result.stderr)
         self.assertEqual(result.stdout, b"")
 
     def test_bip32_seed_and_path_encoding(self):
@@ -102,6 +102,26 @@ class WalletInputTests(unittest.TestCase):
         for path in ("", "0/1", "m/", "m//1", "m/-1", "m/2147483648", "m/0''", "m" + "/0" * 256):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 encode(seed, path)
+
+    def test_presale_seed_encoding(self):
+        for length in (1, 592, 1024):
+            seed = b"\xab" * length
+            self.assertEqual(
+                encode_presale_witness(seed, 1, 0, SOURCE),
+                b"\x00" + length.to_bytes(2, "big") + seed + WITNESS_CONTEXT,
+            )
+        for length in (0, 1025):
+            with self.subTest(length=length), self.assertRaises(ValueError):
+                encode_presale_witness(bytes(length), 1, 0, SOURCE)
+
+    def test_presale_cli_reads_plaintext_bytes(self):
+        seed = bytes(range(16)) * 37
+        result = subprocess.run(
+            [sys.executable, ZK_DIR.parent / "witness.py", "--chain-id", "1", "--nonce", "0",
+             "--source", SOURCE.hex(), "--presale"],
+            input=seed, capture_output=True, check=True,
+        )
+        self.assertEqual(result.stdout, b"\x00\x02\x50" + seed + WITNESS_CONTEXT)
 
     def test_receipt_claim_vector(self):
         def tagged(label, children, words=()):

@@ -27,7 +27,7 @@ elf=zk/guest/elfs/eip8425-seed.elf
 test "$("$prover" image-id "$elf")" = "$(cat zk/image-id.hex)"
 ```
 
-ELF SHA-256 is `76a812caa5bb1865473c50649bdb14de7a930810d4844e367f547be0559b5537`. The [outer control ID list](zk/allowed-control-ids.hex) reproduces the [pinned recursion set](https://github.com/risc0/risc0/blob/31f6d18c3aac6032f2d1730f9886af3c2724ad6d/risc0/circuit/recursion/src/control_id.rs#L23-L51). The EIP specifies the [claim encoding](../../EIPS/eip-8425.md#proof-system). RISC Zero documents the [FRI parameters](https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkp/src/lib.rs) and [security assumptions](https://dev.risczero.com/api/3.0/security-model).
+ELF SHA-256 is `15dcc05d81020feaa9c8caf3fcf46c6ab10f1a324bed690552981cd9cf23fecb`. The [outer control ID list](zk/allowed-control-ids.hex) reproduces the [pinned recursion set](https://github.com/risc0/risc0/blob/31f6d18c3aac6032f2d1730f9886af3c2724ad6d/risc0/circuit/recursion/src/control_id.rs#L23-L51). The EIP specifies the [claim encoding](../../EIPS/eip-8425.md#proof-system). RISC Zero documents the [FRI parameters](https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkp/src/lib.rs) and [security assumptions](https://dev.risczero.com/api/3.0/security-model).
 
 ## Full proof tests
 
@@ -42,7 +42,9 @@ python3 -m unittest discover -p 'test_recovery.py' -v
 
 The verifier needs only the request and proof. It exits 0 on success, 2 for invalid input and 1 for a local error. Valid proof bytes may differ between runs for the same request.
 
-For another account, pipe the output of `witness.py` to `"$prover" prove "$elf" REQUEST_OUT PROOF_OUT`. Supply the wallet's actual full BIP-32 path with the required `--path` argument, for example `--path "m/0'/1"`. Use `--path m` for the master key. The helper prompts privately for the BIP-39 mnemonic and passphrase. Use `--raw-seed` to enter the original BIP-32 seed in hex at the hidden prompt. The seed and path are private prover inputs. Share only the public request and proof.
+For another account, pipe the output of `witness.py` to `"$prover" prove "$elf" REQUEST_OUT PROOF_OUT`. For BIP-32, supply the wallet's actual full path with `--path`, for example `--path "m/0'/1"`. Use `--path m` for the master key. The helper prompts privately for the BIP-39 mnemonic and passphrase. Use `--raw-seed` to enter the original BIP-32 seed in hex at the hidden prompt.
+
+For a presale wallet, pass `--presale` and supply the exact plaintext seed bytes on standard input. The seed and any derivation path are private prover inputs. Share only the public request and proof.
 
 The EIP reports [prover measurements](../../EIPS/eip-8425.md#prover-measurements) for the test vector and a depth-255 path, and [verification timings](../../EIPS/eip-8425.md#rationale) for the test proof.
 
