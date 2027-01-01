@@ -30,7 +30,6 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | --- | --- | --- |
 | `RECOVERY_CONTRACT_ADDRESS` | TBD | Reserved system contract address for `0x00` recovery |
 | `MERKLE_ROOT` | Network-specific (`bytes32`) | Root of the frozen `0x00` validator Merkle tree |
-| `TREE_DEPTH` | Network-specific (`uint256`) | Fixed depth of the binary Merkle tree |
 | `RECOVERY_MESSAGE_DOMAIN` | `"ETH_0X00_RECOVERY_V1"` (20 bytes) | Domain prefix for claim signing messages |
 | `BLS_DST` | `"BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_"` (43 bytes) | RFC 9380 domain separation tag for BLS `hash_to_curve` |
 | `WEI_PER_GWEI` | `1_000_000_000` | Conversion factor from Gwei to wei |
@@ -72,10 +71,10 @@ def hash_pair(a: bytes, b: bytes) -> bytes:
     left, right = (a, b) if a <= b else (b, a)
     return keccak256(b"\x01" + left + right)
 
-def build_merkle_tree(entries: list[tuple[int, bytes, int]]) -> tuple[bytes, int]:
+def build_merkle_root(entries: list[tuple[int, bytes, int]]) -> bytes:
     # `entries` is sorted by ascending `validator_index`
     if len(entries) == 0:
-        return b"\x00" * 32, 0
+        return b"\x00" * 32
 
     depth = (len(entries) - 1).bit_length()
     size = 1 << depth
@@ -85,10 +84,10 @@ def build_merkle_tree(entries: list[tuple[int, bytes, int]]) -> tuple[bytes, int
     while len(layer) > 1:
         layer = [hash_pair(layer[i], layer[i + 1]) for i in range(0, len(layer), 2)]
 
-    return layer[0], depth
+    return layer[0]
 ```
 
-Anyone with access to the pre-Izar beacon state and `SNAPSHOT_EPOCH` beacon state can deterministically reconstruct the full Merkle tree and generate the `TREE_DEPTH`-element Merkle proof for any `validator_index`.
+Anyone with access to the pre-Izar beacon state and `SNAPSHOT_EPOCH` beacon state can deterministically reconstruct the full Merkle tree and generate the Merkle proof for any `validator_index`.
 
 ### Consensus Layer
 
@@ -104,7 +103,7 @@ No other consensus-layer state transition rules change. Because every locked `0x
 
 At the activation block of the post-Izar fork implementing this EIP, before executing block transactions:
 
-1. Deploy the recovery contract bytecode (embedding the network's `MERKLE_ROOT` and `TREE_DEPTH`) at `RECOVERY_CONTRACT_ADDRESS`.
+1. Deploy the recovery contract bytecode (embedding the network's `MERKLE_ROOT`) at `RECOVERY_CONTRACT_ADDRESS`.
 2. Preserve any existing ETH balance at `RECOVERY_CONTRACT_ADDRESS`.
 3. Initialize the contract's storage to empty (all `validator_index` entries unclaimed).
 
@@ -116,7 +115,7 @@ The recovery contract has no sunset or expiry and remains open indefinitely.
 
 #### Storage
 
-The contract maintains a single mapping tracking claimed validators, initially empty:
+The contract maintains a single public mapping tracking claimed validators, initially empty:
 
 - `claimed[validator_index] -> bool` (initially `false` for all `validator_index`).
 
@@ -128,18 +127,18 @@ interface IZeroZeroRecovery {
         uint64 validatorIndex,
         uint64 balanceGwei,
         address recipient,
-        bytes calldata pubkey,
-        bytes calldata signature,
+        uint256[4] calldata pubkey,
+        uint256[8] calldata signature,
         bytes32[] calldata proof
     ) external;
 
-    function isClaimed(uint64 validatorIndex) external view returns (bool);
+    function claimed(uint64 validatorIndex) external view returns (bool);
 }
 ```
 
-#### `isClaimed` Semantics
+#### `claimed` Semantics
 
-`isClaimed(validatorIndex)` returns `true` if `validatorIndex` has already been claimed and `false` otherwise.
+`claimed(validatorIndex)` returns `true` if `validatorIndex` has already been claimed and `false` otherwise.
 
 #### `claim` Semantics
 
@@ -148,37 +147,28 @@ A call to `claim(validatorIndex, balanceGwei, recipient, pubkey, signature, proo
 1. **Zero call value and non-empty tree**:
    - `msg.value == 0`
    - `MERKLE_ROOT != bytes32(0)`
-2. **Unclaimed check**:
+2. **Unclaimed and non-infinity checks**:
    - `claimed[validatorIndex] == false`
-3. **Input validation**:
-   - `balanceGwei > 0`
-   - `pubkey.length == 128` (uncompressed [EIP-2537](./eip-2537.md) G1 point `x || y`, two 64-byte big-endian `Fp` elements)
-   - `signature.length == 256` (uncompressed [EIP-2537](./eip-2537.md) G2 point `x_c0 || x_c1 || y_c0 || y_c1`, four 64-byte big-endian `Fp` elements)
-   - `proof.length == TREE_DEPTH`
-   - `pubkey` is not the G1 point at infinity (`x != 0 || y != 0`)
-   - Both coordinates of `pubkey` are canonical `Fp` encodings (`pubkey[0:16] == 0`, `pubkey[64:80] == 0`, `x < BLS12_FIELD_MODULUS`, `y < BLS12_FIELD_MODULUS`)
-4. **Derive `withdrawal_credentials` from `pubkey`**:
-   - Construct the 48-byte canonical compressed BLS12-381 G1 public key:
-     - Let `compressed = pubkey[16:64]` (the 48-byte big-endian encoding of `x`).
-     - Set bit 7 (`0x80`) of `compressed[0]` (`c_flag = 1`, compressed format).
-     - Leave bit 6 (`0x40`) of `compressed[0]` as `0` (`b_flag = 0`, not point at infinity).
-     - If `y > BLS12_HALF_FIELD_MODULUS`, set bit 5 (`0x20`) of `compressed[0]` (`a_flag = 1`, lexicographically larger `y`).
+   - `pubkey` (encoded as an uncompressed [EIP-2537](./eip-2537.md) G1 point `x || y`, where `pubkey[0..1]` is 64-byte big-endian `x` and `pubkey[2..3]` is 64-byte big-endian `y`) is not the G1 point at infinity (`(pubkey[0] | pubkey[1] | pubkey[2] | pubkey[3]) != 0`)
+3. **Derive `withdrawal_credentials` from `pubkey`**:
+   - Construct the 48-byte canonical compressed BLS12-381 G1 public key from `(x, y)` (whose canonical `Fp` bounds `< BLS12_FIELD_MODULUS` and leading 16 zero bytes are enforced by `BLS12_PAIRING_CHECK` below):
+     - Take the 48-byte big-endian encoding of `x` (`uint128(pubkey[0]) || pubkey[1]`).
+     - Set bit 7 (`0x80`) of the leading byte (`c_flag = 1`, compressed format) and leave bit 6 (`0x40`) as `0` (`b_flag = 0`, not point at infinity).
+     - If `y > BLS12_HALF_FIELD_MODULUS`, set bit 5 (`0x20`) of the leading byte (`a_flag = 1`, lexicographically larger `y`).
    - Compute `digest = SHA256(compressed)` using `SHA256_PRECOMPILE` (`0x02`).
    - Set `withdrawal_credentials = 0x00 || digest[1:32]`.
-5. **Verify Merkle inclusion proof**:
+4. **Verify Merkle inclusion proof**:
    - Compute `node = keccak256(0x00 || uint64_be(validatorIndex) || withdrawal_credentials || uint64_be(balanceGwei))`.
-   - For `i` from `0` to `TREE_DEPTH - 1`:
-     - Let `sibling = proof[i]`.
+   - For each `sibling` in `proof`:
      - If `node <= sibling`, set `node = keccak256(0x01 || node || sibling)`; otherwise set `node = keccak256(0x01 || sibling || node)`.
    - Require `node == MERKLE_ROOT`.
-6. **Verify BLS12-381 signature**:
+5. **Verify BLS12-381 signature**:
    - Compute the 32-byte domain-separated signing message:
      ```
      message = keccak256(
          RECOVERY_MESSAGE_DOMAIN ||
          uint256_be(block.chainid) ||
          bytes20(address(this)) ||
-         uint64_be(validatorIndex) ||
          bytes20(recipient)
      )
      ```
@@ -187,9 +177,9 @@ A call to `claim(validatorIndex, balanceGwei, recipient, pubkey, signature, proo
      - Reduce each integer modulo `BLS12_FIELD_MODULUS` via `MODEXP_PRECOMPILE` (`0x05`) with exponent `1` to form two 128-byte `Fp2` elements `u0 = (e0 mod p) || (e1 mod p)` and `u1 = (e2 mod p) || (e3 mod p)`.
      - Compute `Q0 = BLS12_MAP_FP2_TO_G2(u0)` and `Q1 = BLS12_MAP_FP2_TO_G2(u1)` via precompile `0x11`.
      - Compute `H_m = BLS12_G2ADD(Q0, Q1)` via precompile `0x0d`.
-   - Call `BLS12_PAIRING_CHECK` (`0x0f`) with the 768-byte input representing the two pairs `(pubkey, H_m)` and `(-G1, signature)`, where `-G1` is encoded as `0x00*16 || NEG_G1_X || 0x00*16 || NEG_G1_Y`.
-   - Require the precompile call to succeed and return the 32-byte word equal to `1`. This verifies both the pairing equation `e(pubkey, H_m) == e(G1, signature)` and that `pubkey` and `signature` lie on the BLS12-381 curve in their respective prime-order subgroups `G1` and `G2`.
-7. **Record claim and transfer ETH**:
+   - Call `BLS12_PAIRING_CHECK` (`0x0f`) with the 768-byte input representing the two pairs `(pubkey, H_m)` and `(-G1, signature)`, where `signature` is encoded as an uncompressed [EIP-2537](./eip-2537.md) G2 point (`signature[0..7]`) and `-G1` is encoded as `0x00*16 || NEG_G1_X || 0x00*16 || NEG_G1_Y`.
+   - Require the precompile call to succeed and return the 32-byte word equal to `1`. This verifies the pairing equation `e(pubkey, H_m) == e(G1, signature)`, canonical `Fp` coordinate bounds `< p`, and that `pubkey` and `signature` lie on the BLS12-381 curve in their respective prime-order subgroups `G1` and `G2`.
+6. **Record claim and transfer ETH**:
    - Set `claimed[validatorIndex] = true` before transferring ETH.
    - Compute `amountWei = uint256(balanceGwei) * WEI_PER_GWEI`.
    - Transfer `amountWei` to `recipient` via `CALL` with empty calldata (`recipient.call{value: amountWei}("")`).
@@ -197,7 +187,7 @@ A call to `claim(validatorIndex, balanceGwei, recipient, pubkey, signature, proo
 
 ### Chain Specifics
 
-Each network sets its own `MERKLE_ROOT` and `TREE_DEPTH` constants from its finalized post-Izar `SNAPSHOT_EPOCH` state before fork activation. On testnets or devnets with zero qualifying `0x00` validators, `MERKLE_ROOT` is `bytes32(0)` and `TREE_DEPTH` is `0`, causing all `claim` calls to revert.
+Each network sets its own `MERKLE_ROOT` constant from its finalized post-Izar `SNAPSHOT_EPOCH` state before fork activation. On testnets or devnets with zero qualifying `0x00` validators, `MERKLE_ROOT` is `bytes32(0)`, causing all `claim` calls to revert.
 
 ## Rationale
 
@@ -207,7 +197,9 @@ Taking the snapshot after Izar, once every `0x00` validator has passed its `with
 
 ### No Aggregation Across Validators
 
-Keeping one leaf per validator rather than summing balances per `withdrawal_credentials` preserves an exact 1:1 correspondence with the consensus-layer validator registry, simplifies independent reconstruction and auditing of the Merkle tree, and allows the replay map to be keyed directly by `validator_index`. Including `validator_index` in both the leaf and the signed message prevents collisions between multiple validators sharing the same `0x00` withdrawal key and prevents a signature for one validator from being replayed on another.
+Keeping one leaf per validator rather than summing balances per `withdrawal_credentials` preserves an exact 1:1 correspondence with the consensus-layer validator registry, simplifies independent reconstruction and auditing of the Merkle tree, and allows the replay map to be keyed directly by `validator_index`. Including `validator_index` in each leaf prevents collisions between multiple validators sharing the same `0x00` withdrawal key.
+
+Omitting `validator_index` from the signed message simplifies multi-validator recovery: an owner whose `0x00` withdrawal key controls multiple validators only needs to produce a single BLS signature to authorize claims to `recipient` across all of those validators.
 
 ### Funding via EIP-4895 Withdrawals
 
@@ -217,7 +209,7 @@ Claims are enabled immediately upon fork activation without an artificial timest
 
 ### Uncompressed Points and Standard BLS Verification
 
-Accepting uncompressed G1 and G2 points matches the [EIP-2537](./eip-2537.md) precompile ABI and avoids computing modular square roots on-chain to decompress `pubkey`. Compressing `(x, y)` on-chain to the 48-byte canonical Zcash/IETF format requires only a single comparison against `(p - 1) / 2` and setting flag bits, while `BLS12_PAIRING_CHECK` guarantees curve and subgroup validity. Using RFC 9380 `hash_to_curve` with Ethereum's standard `BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_` domain separation tag ensures existing BLS signing libraries and staking key tools can sign claim messages without custom cryptography.
+Accepting fixed-size uncompressed G1 (`uint256[4]`) and G2 (`uint256[8]`) points matches the [EIP-2537](./eip-2537.md) precompile ABI, avoids on-chain modular square roots to decompress `pubkey`, and delegates canonical `Fp` range, curve, and subgroup checks to `BLS12_PAIRING_CHECK`. Compressing `(x, y)` on-chain to the 48-byte canonical Zcash/IETF format requires only a single comparison against `(p - 1) / 2` and setting flag bits. Using RFC 9380 `hash_to_curve` with Ethereum's standard `BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_` domain separation tag ensures existing BLS signing libraries and staking key tools can sign claim messages without custom cryptography.
 
 ### Indefinite Recovery Window
 
@@ -231,17 +223,17 @@ This EIP requires a coordinated hard fork after Izar. It does not modify Izar ([
 
 Implementations and test suites SHOULD cover:
 
-- Valid claim for a single `0x00` validator paying exact `balanceGwei * 10**9` wei to `recipient` and setting `isClaimed(validatorIndex) == true`.
-- Two validators sharing identical `withdrawal_credentials` and `balanceGwei` claimed independently to the same or different recipients, and rejection of replaying validator A's signature for validator B.
+- Valid claim for a single `0x00` validator paying exact `balanceGwei * 10**9` wei to `recipient` and setting `claimed(validatorIndex) == true`.
+- Two validators sharing identical `withdrawal_credentials` and `balanceGwei` claimed independently using the same BLS signature to the same `recipient`, or with distinct signatures to different recipients.
 - Rejection of a duplicate claim for an already-claimed `validatorIndex`.
-- Rejection of non-zero `msg.value`, `balanceGwei == 0`, malformed `pubkey` or `signature` lengths, `proof.length != TREE_DEPTH`, and non-canonical `Fp` coordinates (`>= p` or non-zero top 16 bytes).
-- Rejection of the G1 point at infinity (`128` zero bytes) as `pubkey`.
+- Rejection of non-zero `msg.value`, `balanceGwei == 0`, and non-canonical `Fp` coordinates (`>= p` or non-zero top 16 bytes).
+- Rejection of the G1 point at infinity (`uint256[4]` all zeros) as `pubkey`.
 - Verification of both compressed `y` sign flag branches (`y <= (p - 1) / 2` with `a_flag = 0`, and `y > (p - 1) / 2` with `a_flag = 1`).
 - Rejection of invalid Merkle proofs, mismatched `validatorIndex`, mismatched `balanceGwei`, mismatched `pubkey`, and internal-node-as-leaf attempts.
 - Rejection of invalid BLS signatures, signatures over a different `recipient`, signatures from a different `block.chainid`, and signatures targeting a different contract address.
-- Rejection when `address(this).balance < amountWei` (simulating early claims during the post-fork sweep window), verifying `isClaimed(validatorIndex)` remains `false` after revert.
+- Rejection when `address(this).balance < amountWei` (simulating early claims during the post-fork sweep window), verifying `claimed(validatorIndex)` remains `false` after revert.
 - Clean revert without marking claimed when `recipient` is a contract that reverts on receiving ETH, and protection against reentrancy when `recipient` re-enters `claim` for the same `validatorIndex`.
-- Boundary tree sizes: empty tree (`MERKLE_ROOT == bytes32(0)`, `TREE_DEPTH == 0`, all claims revert) and single-leaf tree (`TREE_DEPTH == 0`, empty `proof`).
+- Boundary tree sizes: empty tree (`MERKLE_ROOT == bytes32(0)`, all claims revert) and single-leaf tree (empty `proof`).
 
 ## Reference Implementation
 
@@ -257,7 +249,9 @@ This EIP intentionally accepts this trade-off in favor of a minimal, single-tran
 
 ### Replay, Double-Claim, and Reentrancy
 
-Each `validator_index` can be claimed at most once. The contract MUST verify `!claimed[validatorIndex]` before verification and MUST set `claimed[validatorIndex] = true` before invoking `recipient.call{value: amountWei}("")`. If the external call fails, the entire transaction reverts, leaving `claimed[validatorIndex]` as `false` so funds cannot be permanently lost due to a reverting recipient or insufficient balance during the initial post-fork sweep window. Binding `block.chainid`, `address(this)`, `validatorIndex`, and `recipient` in the signed message prevents cross-chain replay, cross-contract replay, cross-validator replay, and classical recipient-substitution front-running.
+Each `validator_index` can be claimed at most once. The contract MUST verify `!claimed[validatorIndex]` before verification and MUST set `claimed[validatorIndex] = true` before invoking `recipient.call{value: amountWei}("")`. If the external call fails, the entire transaction reverts, leaving `claimed[validatorIndex]` as `false` so funds cannot be permanently lost due to a reverting recipient or insufficient balance during the initial post-fork sweep window.
+
+Binding `block.chainid`, `address(this)`, and `recipient` in the signed message prevents cross-chain replay, cross-contract replay, and classical recipient-substitution front-running. Because `validator_index` is not included in the signed message, once a signature for `recipient` is submitted on-chain, anyone MAY reuse that signature to trigger claims for other unclaimed validators sharing the same `0x00` withdrawal key, sending their balances to that same owner-signed `recipient`.
 
 ### Elliptic Curve and Subgroup Checks
 
@@ -265,7 +259,7 @@ Accepting the point at infinity `(0, 0)` as `pubkey` would trivially satisfy `e(
 
 ### Merkle Tree Integrity
 
-Prefixing leaves with `0x00` (49 bytes) and internal nodes with `0x01` (65 bytes) while enforcing `proof.length == TREE_DEPTH` prevents second-preimage attacks and leaf-versus-internal-node confusion. Padding incomplete trees with `bytes32(0)` cannot introduce claimable phantom leaves because no valid leaf hash `keccak256(0x00 || ...)` collides with `bytes32(0)`.
+Prefixing leaves with `0x00` (49 bytes) and internal nodes with `0x01` (65 bytes) prevents second-preimage attacks and leaf-versus-internal-node confusion without requiring a fixed tree-depth check. Padding incomplete trees with `bytes32(0)` cannot introduce claimable phantom leaves because no valid leaf hash `keccak256(0x00 || ...)` collides with `bytes32(0)`.
 
 ### Post-Fork Sweep Window and Unsolicited ETH
 
