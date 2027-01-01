@@ -27,7 +27,7 @@ elf=zk/guest/elfs/eip8425-seed.elf
 test "$("$prover" image-id "$elf")" = "$(cat zk/image-id.hex)"
 ```
 
-ELF SHA-256 is `15dcc05d81020feaa9c8caf3fcf46c6ab10f1a324bed690552981cd9cf23fecb`. The [outer control ID list](zk/allowed-control-ids.hex) reproduces the [pinned recursion set](https://github.com/risc0/risc0/blob/31f6d18c3aac6032f2d1730f9886af3c2724ad6d/risc0/circuit/recursion/src/control_id.rs#L23-L51). The EIP specifies the [claim encoding](../../EIPS/eip-draft_account_recovery_frames.md#proof-system). RISC Zero documents the [FRI parameters](https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkp/src/lib.rs) and [security assumptions](https://dev.risczero.com/api/3.0/security-model).
+ELF SHA-256 is `e5cc7510213792561fd2d3f7142f3b12bac47e68b2deebec21cdd5555a29d721`. The [outer control ID list](zk/allowed-control-ids.hex) reproduces the [pinned recursion set](https://github.com/risc0/risc0/blob/31f6d18c3aac6032f2d1730f9886af3c2724ad6d/risc0/circuit/recursion/src/control_id.rs#L23-L51). The EIP specifies the [claim encoding](../../EIPS/eip-draft_account_recovery_frames.md#proof-system). RISC Zero documents the [FRI parameters](https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkp/src/lib.rs) and [security assumptions](https://dev.risczero.com/api/3.0/security-model).
 
 ## Full proof tests
 

@@ -74,13 +74,13 @@ context           = be32(chain_id) || be8(nonce) || source
 path              = concatenation of be4(child) for each child index from root to leaf
 bip32_witness     = be1(seed_len) || be1(depth) || seed || path || context
 presale_witness   = 0x00 || be2(seed_len) || seed || context
-intent            = "EIP-8425/recover/v1" || be32(chain_id) || account || be8(nonce) || source
+intent            = "EIP-XXXX/recover/v1" || be32(chain_id) || account || be8(nonce) || source
 tag               = HMAC-SHA-256(key=seed, message=intent)
 public_input_hash = keccak256(intent || tag)
 journal           = account || tag || public_input_hash
 ```
 
-The intent domain identifies the recovery statement first proposed in EIP-8425. Only the 84-byte journal is public output. The verifier reconstructs it using the current chain ID, the frame target as `account`, and the nonce, delegate address and tag from the frame header.
+The draft uses `XXXX` as a placeholder for the assigned EIP number in the intent domain. The test vectors use the literal domain shown above. Only the 84-byte journal is public output. The verifier reconstructs it using the current chain ID, the frame target as `account`, and the nonce, delegate address and tag from the frame header.
 
 ### Proof system
 
@@ -88,7 +88,7 @@ The frame carries a native RISC Zero zkVM 3.2.0 succinct STARK for the [recovery
 
 | Parameter | Value |
 | --- | --- |
-| Guest image ID | `f1432b4cb3d1ced14e1e85f6c5cbeeb3721ce173a283d1b60ee7457e16027669` |
+| Guest image ID | `109157bc5f2c1a0ee7028b858983ca491a99ad59c91ed08e0063293e796f069e` |
 | Inner recursion control root | `361e9e5b78c94f38bce5bb51b4c8c0464ade2e6b1a57500bb857a33443d0d775` |
 | Allowed outer control IDs | [Outer control ID list](../assets/eip-draft_account_recovery_frames/zk/allowed-control-ids.hex) |
 | Proof system and recursion circuit | `RISC0_STARK:v1__` and `RECURSION:rev1v1` |
@@ -125,7 +125,7 @@ As of November 2026, Ethereum has no active native verifier for this [recovery s
 
 The prover derives the key off-chain. For either derivation, the verifier checks one 222,668-byte proof for `SEED_PROOF_GAS` (2,000,000 gas). At the [EIP-7904](./eip-7904.md) benchmark target of 100 million gas per second, this charge corresponds to 20 ms per verification.
 
-For BIP-32 test vector 1 at `m/0'/1`, the reference verifier (RISC Zero 3.2.0, Rust 1.96.0, release build) ran on an Apple M2 Max alongside other workloads. Each of six runs loaded the same request and proof into memory, performed 10 warm-up checks and timed 101 sequential verifications. Across the 606 timed checks, the median wall time was 11.11 ms, the 95th percentile was 11.61 ms and the maximum was 35.72 ms. Four checks exceeded 20 ms.
+For BIP-32 test vector 1 at `m/0'/1`, the reference verifier (RISC Zero 3.2.0, Rust 1.96.0, release build) ran on an Apple M2 Max alongside other workloads. Each of six runs loaded the same request and proof into memory, performed 10 warm-up checks and timed 101 sequential verifications. Across the 606 timed checks, the median wall time was 11.16 ms, the 95th percentile was 11.66 ms and the maximum was 22.86 ms. One check exceeded 20 ms.
 
 This estimate assumes serial verification. Clients can reconstruct each public request from the transaction and verify proofs from different transactions in parallel. Eligibility checks, gas charges and state updates still follow transaction order.
 
@@ -141,9 +141,9 @@ Use the 16-byte seed `000102030405060708090a0b0c0d0e0f` and path `m/0'/1` from B
 
 ```text
 account           = 0x29379f45f515c494483298225d1b347f73d1babf
-tag               = 7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4
-public_input_hash = 1ae6dba4f2a351f05a7145a3138abd1f3f1f307b49bd6ddf7cc8fc957a0e61c7
-claim_digest      = 1554859e3a982cfa7e683ce518bcbc6b3caba0b6c92c97661df9a9d3ba78cdf6
+tag               = fabd9305bdae1e144212c0d0458b86fc0389448875915d91895bcac0f9f9eccb
+public_input_hash = 5f58a999babc119aeaac653576c2a3293e90ea3f8c986cacf3277561aebf708d
+claim_digest      = 77762f714d233c804a0dd970dd452546047a19a198f83eaeae592e5f154e1016
 ```
 
 With the same chain ID, nonce and delegate address, repeating the test vector's seed bytes 37 times makes a 592-byte presale seed that must derive account `0xcfdf961591ae453c8f58ee6489bbc6b5f9bb5d48`.
@@ -171,7 +171,7 @@ The reference implementation ran on an Apple M2 Max with a Rust 1.96.0 release b
 
 | Private derivation path | Guest user cycles | Segments | Generate and verify | Peak RSS |
 | --- | ---: | ---: | ---: | ---: |
-| `m/0'/1` (BIP-32 test vector 1) | 6,969,057 | 8 | 15 min 25 s | 9.08 GiB |
+| `m/0'/1` (BIP-32 test vector 1) | 6,969,057 | 8 | 11 min 32 s | 8.76 GiB |
 | 255 non-hardened steps at index 0 (BIP-32 test vector 1 seed) | 876,566,250 | 882 | — | — |
 
 RISC Zero recursively combines the segment proofs off-chain, so `RECOVER` performs the same verification work at every path depth, checking one 222,668-byte succinct STARK for 2,000,000 gas. The 255-step run measured guest execution only. Both guest execution measurements preceded the two-step proving run.

@@ -31,7 +31,7 @@ SPONSOR = b"\x22" * 20
 DELEGATION = b"\xef\x01\x00" + b"\x33" * 20
 RECOVERED_DELEGATION = b"\xef\x01\x01" + SOURCE
 CODE = b"\x00"  # The test delegate's runtime is one STOP byte.
-TAG = bytes.fromhex("7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4")
+TAG = bytes.fromhex("fabd9305bdae1e144212c0d0458b86fc0389448875915d91895bcac0f9f9eccb")
 NONCE = bytes(8)
 FRAME_HEADER = NONCE + SOURCE + TAG
 UNVERIFIED_FRAME = FRAME_HEADER + bytes(PROOF_BYTES)
@@ -39,7 +39,7 @@ CONTEXT = Context(chain_id=1, recovery_active=True, payer=SPONSOR)
 SOURCE_ACCOUNT = Account(nonce=1, code=CODE, storage={1: 100})
 WITNESS_CONTEXT = CONTEXT.chain_id.to_bytes(32, "big") + NONCE + SOURCE
 REQUEST = CONTEXT.chain_id.to_bytes(32, "big") + ACCOUNT + FRAME_HEADER
-CLAIM_DIGEST = bytes.fromhex("1554859e3a982cfa7e683ce518bcbc6b3caba0b6c92c97661df9a9d3ba78cdf6")
+CLAIM_DIGEST = bytes.fromhex("77762f714d233c804a0dd970dd452546047a19a198f83eaeae592e5f154e1016")
 ZK_DIR = Path(__file__).resolve().parent / "zk"
 
 
@@ -59,11 +59,11 @@ class WalletInputTests(unittest.TestCase):
         seed = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
         path = bytes.fromhex("80000000 00000001")
         self.assertEqual(vector_witness(), bytes([16, 2]) + seed + path + WITNESS_CONTEXT)
-        intent = b"EIP-8425/recover/v1" + REQUEST[:-len(TAG)]
+        intent = b"EIP-XXXX/recover/v1" + REQUEST[:-len(TAG)]
         tag = hmac.digest(seed, intent, "sha256")
         self.assertEqual(tag, TAG)
         self.assertEqual(keccak(intent + tag).hex(),
-                         "1ae6dba4f2a351f05a7145a3138abd1f3f1f307b49bd6ddf7cc8fc957a0e61c7")
+                         "5f58a999babc119aeaac653576c2a3293e90ea3f8c986cacf3277561aebf708d")
 
     def test_bip39_passphrase(self):
         words = " ".join(["abandon"] * 11 + ["about"])
@@ -132,7 +132,7 @@ class WalletInputTests(unittest.TestCase):
         image_id = bytes.fromhex((ZK_DIR / "image-id.hex").read_text().strip())
         zero = bytes(32)
         post = tagged("risc0.SystemState", [zero], [0])
-        journal = ACCOUNT + TAG + keccak(b"EIP-8425/recover/v1" + REQUEST)
+        journal = ACCOUNT + TAG + keccak(b"EIP-XXXX/recover/v1" + REQUEST)
         output = tagged("risc0.Output", [sha256(journal).digest(), zero])
         claim = tagged("risc0.ReceiptClaim", [zero, image_id, post, output], [0, 0])
         self.assertEqual(claim, CLAIM_DIGEST)

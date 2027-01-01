@@ -65,7 +65,7 @@ fn main() {
     let addr = derive_account(seed, path);
 
     let mut intent = Vec::with_capacity(99);
-    intent.extend_from_slice(b"EIP-8425/recover/v1");
+    intent.extend_from_slice(b"EIP-XXXX/recover/v1");
     intent.extend_from_slice(&context[..32]); // chain ID
     intent.extend_from_slice(&addr);
     intent.extend_from_slice(&context[32..]); // nonce and delegate address

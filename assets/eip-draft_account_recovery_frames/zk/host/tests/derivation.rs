@@ -105,8 +105,8 @@ fn presale_guest_journal() {
         hex::encode(session.journal.bytes),
         concat!(
             "cfdf961591ae453c8f58ee6489bbc6b5f9bb5d48",
-            "622113c93dac86442349e72e2931b65ed6d8564a9cc9f5b900e6731820795b06",
-            "892c62ef981b539fcc4de544e4c510ede7d53ae1ab776fbe7d02846786b81383",
+            "908c775af24d1e9b28fb71c824347ca78bd385b57b9e51ceea78b8106d295264",
+            "e0914bd11abd6b8c0b44ae63b778e5a5443bffcfc09b9fb3dc9e2f4de8623349",
         ),
     );
 }

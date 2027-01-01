@@ -14,7 +14,7 @@ pub const REQUEST_BYTES: usize = 112;
 pub const PROOF_BYTES: usize = 222_668;
 pub const IMAGE_ID: &str = include_str!("../../image-id.hex");
 const OUTER_CONTROL_IDS: &str = include_str!("../../allowed-control-ids.hex");
-const DOMAIN: &[u8] = b"EIP-8425/recover/v1";
+const DOMAIN: &[u8] = b"EIP-XXXX/recover/v1";
 
 pub fn journal(request: &[u8; REQUEST_BYTES]) -> [u8; 84] {
     let mut hash = Keccak256::new();
