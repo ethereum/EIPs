@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CC0-1.0
-"""Generate the EIP-8425 request and proof for BIP-32 test vector 1 at m/0'/1."""
+"""Generate the recovery request and proof for BIP-32 test vector 1 at m/0'/1."""
 
 import argparse
 from pathlib import Path

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CC0-1.0
-"""Prepare private input for the local EIP-8425 prover."""
+"""Prepare private input for the local recovery prover."""
 import argparse
 import getpass
 import hashlib

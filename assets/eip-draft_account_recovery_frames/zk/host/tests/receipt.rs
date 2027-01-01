@@ -49,7 +49,7 @@ fn rejects_malformed_lengths() {
 }
 
 #[test]
-#[ignore = "run python3 generate_vector.py in assets/eip-8425 first"]
+#[ignore = "run python3 generate_vector.py from the recovery assets directory"]
 fn generated_bip32_proof() {
     // Cargo runs integration tests from the host crate's directory.
     let vectors = Path::new("../vectors");

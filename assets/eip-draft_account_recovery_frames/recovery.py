@@ -1,4 +1,4 @@
-"""Account-state reference for the EIP-8425 RECOVER frame.
+"""Account-state reference for the RECOVER frame.
 
 The enclosing client validates ordinary EIP-8141 transaction authorization and
 journals access lists and frame receipts. Fork-specific gas prices and warmth

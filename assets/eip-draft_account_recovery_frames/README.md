@@ -1,6 +1,6 @@
-# EIP-8425 recovery proof
+# Account Recovery Frames
 
-Run these commands from `assets/eip-8425`. The [guest](zk/guest/src/main.rs) derives the account and binds the request to its seed. The [state model](recovery.py) checks the delegate's eligibility and reconstructs the public request from the chain ID, target and frame header. If the [verifier](zk/host/src/lib.rs) accepts the proof, the model sets the recovered account's code to `0xef0101 || source`, where `source` is the authorized delegate address.
+Run these commands from this directory. The [guest](zk/guest/src/main.rs) derives the account and binds the request to its seed. The [state model](recovery.py) checks the delegate's eligibility and reconstructs the public request from the chain ID, target and frame header. If the [verifier](zk/host/src/lib.rs) accepts the proof, the model sets the recovered account's code to `0xef0101 || source`, where `source` is the authorized delegate address.
 
 ## Build and run fast tests
 
@@ -27,11 +27,11 @@ elf=zk/guest/elfs/eip8425-seed.elf
 test "$("$prover" image-id "$elf")" = "$(cat zk/image-id.hex)"
 ```
 
-ELF SHA-256 is `15dcc05d81020feaa9c8caf3fcf46c6ab10f1a324bed690552981cd9cf23fecb`. The [outer control ID list](zk/allowed-control-ids.hex) reproduces the [pinned recursion set](https://github.com/risc0/risc0/blob/31f6d18c3aac6032f2d1730f9886af3c2724ad6d/risc0/circuit/recursion/src/control_id.rs#L23-L51). The EIP specifies the [claim encoding](../../EIPS/eip-8425.md#proof-system). RISC Zero documents the [FRI parameters](https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkp/src/lib.rs) and [security assumptions](https://dev.risczero.com/api/3.0/security-model).
+ELF SHA-256 is `15dcc05d81020feaa9c8caf3fcf46c6ab10f1a324bed690552981cd9cf23fecb`. The [outer control ID list](zk/allowed-control-ids.hex) reproduces the [pinned recursion set](https://github.com/risc0/risc0/blob/31f6d18c3aac6032f2d1730f9886af3c2724ad6d/risc0/circuit/recursion/src/control_id.rs#L23-L51). The EIP specifies the [claim encoding](../../EIPS/eip-draft_account_recovery_frames.md#proof-system). RISC Zero documents the [FRI parameters](https://github.com/risc0/risc0/blob/v3.2.0/risc0/zkp/src/lib.rs) and [security assumptions](https://dev.risczero.com/api/3.0/security-model).
 
 ## Full proof tests
 
-Install `r0vm` with `rzup install r0vm 3.2.0` and put it on `PATH` or set `RISC0_SERVER_PATH` to its executable. The generator uses the 16-byte seed and path `m/0'/1` from BIP-32 test vector 1 to produce the 112-byte request and 222,668-byte proof for the [public test case](../../EIPS/eip-8425.md#test-cases).
+Install `r0vm` with `rzup install r0vm 3.2.0` and put it on `PATH` or set `RISC0_SERVER_PATH` to its executable. The generator uses the 16-byte seed and path `m/0'/1` from BIP-32 test vector 1 to produce the 112-byte request and 222,668-byte proof for the [public test case](../../EIPS/eip-draft_account_recovery_frames.md#test-cases).
 
 ```sh
 python3 generate_vector.py &&
@@ -46,7 +46,7 @@ For another account, pipe the output of `witness.py` to `"$prover" prove "$elf" 
 
 For a presale wallet, pass `--presale` and supply the exact plaintext seed bytes on standard input. Use the same bytes that the [presale wallet importer](https://github.com/ethereum/go-ethereum/blob/b9f3a3d964ed3d31e710ec7dd66da9181477ecb2/accounts/keystore/presale.go#L88) passes to Keccak-256. The seed and any derivation path are private prover inputs. Share only the public request and proof.
 
-The EIP reports [prover measurements](../../EIPS/eip-8425.md#prover-measurements) for the test vector and a depth-255 path, and [verification timings](../../EIPS/eip-8425.md#rationale) for the test proof.
+The EIP reports [prover measurements](../../EIPS/eip-draft_account_recovery_frames.md#prover-measurements) for the test vector and a depth-255 path, and [verification timings](../../EIPS/eip-draft_account_recovery_frames.md#rationale) for the test proof.
 
 ## Assemble the recovery frame
 

@@ -1,4 +1,4 @@
-"""Run with python3 -m unittest discover -s assets/eip-8425.
+"""Run with python3 -m unittest discover -p 'test_recovery.py' from this directory.
 
 Set EIP8425_VERIFIER to the compiled eip8425 executable for the proof fixture.
 """
@@ -320,7 +320,7 @@ class GeneratedProofTests(unittest.TestCase):
         request = ZK_DIR / "vectors/bip32-vector-1-request.bin"
         proof = ZK_DIR / "vectors/bip32-vector-1-proof.bin"
         missing = [path.name for path in (request, proof) if not path.exists()]
-        generate = "run python3 generate_vector.py in assets/eip-8425"
+        generate = "run python3 generate_vector.py from the recovery assets directory"
         if len(missing) == 2:
             raise unittest.SkipTest(generate)
         if missing:
