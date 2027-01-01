@@ -23,7 +23,7 @@ fn extended_key(key: &[u8], data: &[u8]) -> (Scalar, [u8; 32]) {
     (scalar, output[32..].try_into().unwrap())
 }
 
-fn derive_account(seed: &[u8], path: &[[u8; 4]]) -> [u8; 20] {
+fn derive_bip32_scalar(seed: &[u8], path: &[[u8; 4]]) -> Scalar {
     let (mut scalar, mut chain_code) = extended_key(b"Bitcoin seed", seed);
     assert!(!bool::from(scalar.is_zero()));
     for child in path {
@@ -40,8 +40,15 @@ fn derive_account(seed: &[u8], path: &[[u8; 4]]) -> [u8; 20] {
         assert!(!bool::from(scalar.is_zero()));
         chain_code = next_chain_code;
     }
+    scalar
+}
 
-    let secret = SecretKey::from_bytes(&scalar.to_bytes()).unwrap();
+fn derive_account(seed: &[u8], path: Option<&[[u8; 4]]>) -> [u8; 20] {
+    let key = match path {
+        Some(path) => derive_bip32_scalar(seed, path).to_bytes(),
+        None => Keccak256::digest(seed),
+    };
+    let secret = SecretKey::from_bytes(&key).unwrap();
     let point = secret.public_key().to_encoded_point(false);
     Keccak256::digest(&point.as_bytes()[1..])[12..]
         .try_into()
@@ -54,7 +61,7 @@ fn main() {
         .take((witness::MAX_BYTES + 1) as u64)
         .read_to_end(&mut input)
         .unwrap();
-    let (seed, path, context) = witness::decode(&input).expect("invalid BIP-32 witness");
+    let (seed, path, context) = witness::decode(&input).expect("invalid recovery witness");
     let addr = derive_account(seed, path);
 
     let mut intent = Vec::with_capacity(99);
