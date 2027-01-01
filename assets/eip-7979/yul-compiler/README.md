@@ -3,7 +3,7 @@
 An answer, in code, to "will compilers use it?"
 
 Yul already has functions.  This compiler emits them onto the three
-instructions of [EIP-7979](../../../EIPS/eip-7979.md) nearly one-to-one — function
+instructions of EIP-7979 nearly one-to-one — function
 definitions to `CALLDEST` … `RETURNSUB`, calls to `PUSH CALLSUB` — and
 the output passes the reference validator of the companion validation
 EIP.  The same compiler has a legacy backend that emits the same

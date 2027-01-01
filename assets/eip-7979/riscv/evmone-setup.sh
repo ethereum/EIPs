@@ -3,6 +3,7 @@
 #
 #   sh evmone-setup.sh [DIR]     then   RV_EVMONE=DIR/evmone-run python3 harness.py measure
 #                                and    RV_EVMONE_ZISK=DIR/evmone-zisk.o python3 harness.py zisk
+#                                and    RV_EVMONE_SP1=DIR/evmone-sp1.o python3 harness.py sp1
 #
 # evmone is the interpreter the tables take as the status quo: its Baseline
 # interpreter, and its Advanced one.  This fetches evmone v0.26.0 and intx
@@ -56,3 +57,17 @@ done
 $ZIG c++ $ZFLAGS -fno-builtin -c "$HERE/evmone_zisk.cpp" -o zobj/evmone_zisk.o
 $ZIG ld.lld -r zobj/*.o -o evmone-zisk.o
 echo "built $DIR/evmone-zisk.o; set RV_EVMONE_ZISK=$DIR/evmone-zisk.o"
+
+# And for the SP1 table.  SP1 proves RV64IM, without the atomic
+# instructions: the same again with -mcpu=generic_rv64+m, and -DSP1 for
+# evmone_zisk.cpp's output and halt.
+SFLAGS="$FLAGS -mcpu=generic_rv64+m -mabi=lp64 -mcmodel=medium -fno-pic
+        -fno-exceptions -fno-rtti"
+mkdir -p sobj
+for src in evmone/lib/evmone/*.cpp evmone/lib/evmone_precompiles/keccak.cpp; do
+    case $src in */cpu_check.cpp|*/tracing.cpp) continue ;; esac
+    $ZIG c++ $SFLAGS -c "$src" -o "sobj/$(basename "$src" .cpp).o"
+done
+$ZIG c++ $SFLAGS -DSP1 -fno-builtin -c "$HERE/evmone_zisk.cpp" -o sobj/evmone_zisk.o
+$ZIG ld.lld -r sobj/*.o -o evmone-sp1.o
+echo "built $DIR/evmone-sp1.o; set RV_EVMONE_SP1=$DIR/evmone-sp1.o"

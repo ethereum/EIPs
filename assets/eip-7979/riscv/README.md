@@ -23,16 +23,17 @@ code:
 A row's name ends in the width of its words: `/256` is the EVM's own
 256 bits, and `/64` uses the 64-bit opcodes.  evmone and ethrex are
 real interpreters, running today's code.  evmone's Baseline
-interpreter is the status quo of both tables, the instruction counts
-and the Zisk costs; ethrex's, built for Zisk, is a row of the second.
+interpreter is the status quo of every table, the instruction counts
+and the Zisk and SP1 costs; ethrex's, built for Zisk, is a row of the
+Zisk table.
 `interp` is this harness's own interpreter.  Every other row runs
 code with EIP-7979's instructions, validated, but for the C, which
 runs no EVM code at all.  Every compiled row is measured as if its
 code were cached.
 
 The metric is executed RISC-V instructions, counted exactly by qemu.
-It is a proxy for proving cost in a RISC-V zkVM — the cost one zkVM
-reports is given below — and a rough proxy for native throughput.
+It is a proxy for proving cost in a RISC-V zkVM — the costs two zkVMs
+report are given below — and a rough proxy for native throughput.
 
 ## Measured results
 
@@ -441,6 +442,80 @@ used here, 1.4.0-alpha (64a1f16), was built with the prover's crates
 stubbed out to fit this sandbox's build limits; `ziskemu -X` does not
 use them.
 
+## The cost in a second zkVM
+
+The same binaries again, built for SP1 (Succinct's RV64IM zkVM) and
+run in its executor.  The figure is SP1's gas: its own estimate, from
+an execution, of what the run costs to prove.  No proof is generated.
+Each figure is less that of a guest that only starts and halts, and
+evmone's less that of a run whose code is STOP.
+
+    VM                mul chain      call tree       xorshift         euclid  store and sum  state machine      fibonacci
+    evmone              2676706        2980766        2228153        4583843        4555613        2587387        2068001
+    interp/256          3769755        5775800        3856415        5963590        6102281        4921066        4064306
+    interp/64           3410805        5597122        3306325        5459841        4906862        4453842        3862630
+    ir/256              3122193        2833404        2934834        3736024        5063435        3281232        2220211
+    ir/64               1569526        2037423        1653491        2351911        2605256        1878895        1508839
+    naive/256           1037576         814951         946049        1121770        2031865        1039516         645830
+    naive/64              82747         258810         105845         193521         518299         141163         153982
+    jit/256              347446          44678         522166         247611         809463         157913         208808
+    jit/64                30077          10488          32680          91644         427479          62828          92795
+    llvm/256             251391          52470         207999         296878        1065161         202521         297496
+    llvm/64               26017           6144          30726          92174         448736          58582         173566
+    c/256                155162          11919         157828          95437         181377          52075         103632
+    c/64                  28731           6111          29032          83268          62159          43448          92864
+
+    ratio to evmone
+    VM                mul chain      call tree       xorshift         euclid  store and sum  state machine      fibonacci       geo mean
+    evmone                  1.0            1.0            1.0            1.0            1.0            1.0            1.0            1.0
+    interp/256              0.7            0.5            0.6            0.8            0.7            0.5            0.5            0.6
+    interp/64               0.8            0.5            0.7            0.8            0.9            0.6            0.5            0.7
+    ir/256                  0.9            1.1            0.8            1.2            0.9            0.8            0.9            0.9
+    ir/64                   1.7            1.5            1.3            1.9            1.7            1.4            1.4            1.6
+    naive/256               2.6            3.7            2.4            4.1            2.2            2.5            3.2            2.9
+    naive/64               32.3           11.5           21.1           23.7            8.8           18.3           13.4           16.9
+    jit/256                 7.7           66.7            4.3           18.5            5.6           16.4            9.9           12.1
+    jit/64                 89.0          284.2           68.2           50.0           10.7           41.2           22.3           50.6
+    llvm/256               10.6           56.8           10.7           15.4            4.3           12.8            7.0           12.1
+    llvm/64               102.9          485.2           72.5           49.7           10.2           44.2           11.9           51.5
+    c/256                  17.3          250.1           14.1           48.0           25.1           49.7           20.0           35.6
+    c/64                   93.2          487.8           76.7           55.0           73.3           59.6           22.3           78.7
+
+The first row is evmone's Baseline interpreter again, the same version
+on the same code, built for SP1.  This harness's own interpreter costs
+1.3x to 2.0x as much.  The naive compiler at 256 bits is 2.2x to 4.1x
+cheaper than evmone, and the JIT 4.3x to 67x.  With the 64-bit
+instructions the naive compiler is 8.8x to 32x cheaper, the JIT 11x to
+284x, and LLVM 10x to 485x.  The kernels written in C at 64 bits are
+22x to 488x cheaper than evmone; the JIT is between 1.0x and 1.13x of
+them on four kernels, 1.45x on the state machine, 1.7x on the call
+tree, and 6.9x on store and sum.
+
+The instructions SP1 executes are the ones qemu counts: for the
+interpreters, the naive compiler, the JIT and the C, within 0.4% of
+the first table's figures, less start-up.  (The LLVM rows differ by up
+to 5%, compiled here for RV64IM and there for RV64GC.)  SP1's gas is
+not a count of instructions.  It charges 0.65 to 0.85 per instruction
+where a kernel computes in registers, and 1.2 to 1.4 where it divides
+or works in memory, on euclid and on store and sum.  So the gains in
+SP1's measure are those of the instruction counts where the work is
+arithmetic and calls, and smaller where it is memory: the 64-bit JIT
+is 16x ahead of evmone on store and sum by instructions, and 11x by
+SP1's gas.
+
+Outputs were verified in-VM (the executor returns what the guest
+writes) and the figures are the same from run to run.  To reproduce:
+`sh sp1-setup.sh` builds `sp1run`, a few lines over SP1's SDK, against
+SP1 at the commit the script names (main at 7534b7c, 22 Dec 2026,
+v6.10.0 and after), then `python3 harness.py sp1`, with
+`RV_EVMONE_SP1` naming evmone's object for its row.  The binaries
+differ from the qemu ones in `sp1.ld`, `-DSP1`, `-mcmodel=medany` and
+`-march=rv64im`, since SP1 decodes neither compressed nor atomic
+instructions: output by SP1's WRITE, the stack below the image at
+0x78000000, and a halt by SP1's protocol, which commits the digest of
+the public values (none here) before it stops.  There is no ethrex row:
+ethrex's SP1 guest is not built here.
+
 ## The status quo
 
 The first rows of the tables are real interpreters, running each
@@ -688,6 +763,7 @@ kernels and the examples:
     interp_ir.c  register-IR interpreter, block-level gas
     runtime.c    _start, syscalls, hex printer; keeps counts pure
     zisk.ld      linker script for the Zisk zkVM build
+    sp1.ld       linker script for the SP1 zkVM build
     kernels.c    the kernels written in C, metered: the c/64 row
     kernels256.c the same at 256 bits: the c/256 row
     harness.py   builds all cells, verifies agreement, counts
@@ -698,18 +774,22 @@ kernels and the examples:
     setup.sh     non-root toolchain from Ubuntu 22.04 debs; pins to 22.04
                  on other hosts so the counts reproduce
     zisk-setup.sh  builds ziskemu for the Zisk rows
+    sp1-setup.sh   builds sp1run for the SP1 rows
+    sp1run/      runs a guest in SP1's executor and prints its counts
     native-cost/ the naive compiler in C: what translating costs,
                  and how big compiled code is
     evmone_run.cpp  runs one bytecode in evmone: the evmone rows
-    evmone_zisk.cpp  the same in Zisk, with the little of a C library
-                 that evmone needs there: the evmone row of that table
+    evmone_zisk.cpp  the same in Zisk and in SP1, with the little of a
+                 C library that evmone needs there: the evmone row of
+                 those tables
     evmone-setup.sh  builds evmone for RISC-V with each of them
     ethrex.py    runs one bytecode in ethrex's Zisk guest: the ethrex row
     ethrex-setup.sh  builds that guest
 
 Run `sh setup.sh` once, then `python3 harness.py` (or the phases
-`examples`, `counter`, `measure [substring]`, `zisk [substring]`;
-without `RV_EVMONE`, `RV_EVMONE_ZISK` and `RV_ETHREX` the tables lack
+`examples`, `counter`, `measure [substring]`, `zisk [substring]`,
+`sp1 [substring]`; without `RV_EVMONE`, `RV_EVMONE_ZISK`,
+`RV_EVMONE_SP1` and `RV_ETHREX` the tables lack
 those rows and take their ratios to their first row), then the tests above, and
 `python3 prefix_table.py` for the prefix table.  The fast TB-log
 counter is checked against plain singlestep counting.  The LLVM cells
