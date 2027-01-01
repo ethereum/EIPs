@@ -24,7 +24,7 @@ fn read_up_to_sentinel(mut input: impl Read, limit: usize) -> Result<Vec<u8>> {
 
 fn prove(elf_path: &str, request_path: &str, proof_path: &str) -> Result<()> {
     let witness = read_up_to_sentinel(io::stdin().lock(), witness::MAX_BYTES)?;
-    let (_, _, context) = witness::decode(&witness).context("invalid BIP-32 witness on stdin")?;
+    let (_, _, context) = witness::decode(&witness).context("invalid recovery witness on stdin")?;
     let elf = fs::read(elf_path)?;
     let image: Digest = Digest::from_hex(IMAGE_ID.trim())?;
     ensure!(compute_image_id(&elf)? == image, "incorrect guest image");
@@ -100,7 +100,7 @@ mod tests {
         input.extend([0; 16 + witness::CONTEXT_BYTES]);
         let (seed, path, _) = witness::decode(&input).unwrap();
         assert_eq!(seed.len(), 16);
-        assert!(path.is_empty());
+        assert!(path.unwrap().is_empty());
         assert!(witness::decode(&input[..input.len() - 1]).is_none());
         input.push(0);
         assert!(witness::decode(&input).is_none());
@@ -115,8 +115,31 @@ mod tests {
 
         let mut longest = vec![0; witness::MAX_BYTES];
         longest[..2].copy_from_slice(&[64, 255]);
-        assert_eq!(witness::decode(&longest).unwrap().1.len(), 255);
+        assert_eq!(witness::decode(&longest).unwrap().1.unwrap().len(), 255);
         longest.push(0);
         assert!(witness::decode(&longest).is_none());
+    }
+
+    #[test]
+    fn presale_witness_lengths_are_exact() {
+        for len in [1, 592, witness::MAX_PRESALE_SEED_BYTES] {
+            let mut input = vec![0];
+            input.extend((len as u16).to_be_bytes());
+            input.extend(vec![0xab; len]);
+            input.extend([0; witness::CONTEXT_BYTES]);
+            let (seed, path, context) = witness::decode(&input).unwrap();
+            assert_eq!(seed, &input[3..3 + len]);
+            assert!(path.is_none());
+            assert_eq!(context, &[0; witness::CONTEXT_BYTES]);
+            assert!(witness::decode(&input[..input.len() - 1]).is_none());
+            input.push(0);
+            assert!(witness::decode(&input).is_none());
+        }
+        for len in [0, witness::MAX_PRESALE_SEED_BYTES + 1] {
+            let mut input = vec![0];
+            input.extend((len as u16).to_be_bytes());
+            input.resize(3 + len + witness::CONTEXT_BYTES, 0);
+            assert!(witness::decode(&input).is_none());
+        }
     }
 }

@@ -84,3 +84,29 @@ fn bip32_guest_paths() {
         assert_eq!(hex::encode(&session.journal.bytes[..20]), address);
     }
 }
+
+#[test]
+#[ignore = "requires the pinned guest ELF and r0vm"]
+fn presale_guest_journal() {
+    let elf = fs::read("../guest/elfs/eip8425-seed.elf").unwrap();
+    let server = env::var_os("RISC0_SERVER_PATH").unwrap_or_else(|| "r0vm".into());
+    let executor = ExternalProver::new("local-r0vm", server);
+    let seed: Vec<u8> = (0..16).collect::<Vec<_>>().repeat(37);
+    let mut input = vec![0, 0x02, 0x50]; // Presale marker and 592-byte length.
+    input.extend_from_slice(&seed);
+    input.extend([0; 31]);
+    input.push(1); // Chain ID
+    input.extend([0; 8]); // Nonce
+    input.extend([0x11; 20]); // Delegate address
+    let env = ExecutorEnv::builder().write_slice(&input).build().unwrap();
+    let session = executor.execute(env, &elf).unwrap();
+    assert_eq!(session.exit_code, ExitCode::Halted(0));
+    assert_eq!(
+        hex::encode(session.journal.bytes),
+        concat!(
+            "cfdf961591ae453c8f58ee6489bbc6b5f9bb5d48",
+            "908c775af24d1e9b28fb71c824347ca78bd385b57b9e51ceea78b8106d295264",
+            "e0914bd11abd6b8c0b44ae63b778e5a5443bffcfc09b9fb3dc9e2f4de8623349",
+        ),
+    );
+}

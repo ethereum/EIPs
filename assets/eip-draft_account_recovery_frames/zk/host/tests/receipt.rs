@@ -12,7 +12,7 @@ fn bip32_request() -> [u8; REQUEST_BYTES] {
             "29379f45f515c494483298225d1b347f73d1babf",                         // account
             "0000000000000000",                                                 // nonce
             "1111111111111111111111111111111111111111",                         // source
-            "7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4", // tag
+            "fabd9305bdae1e144212c0d0458b86fc0389448875915d91895bcac0f9f9eccb", // tag
         ),
         &mut request,
     )
@@ -29,11 +29,11 @@ fn public_seed_journal() {
     );
     assert_eq!(
         hex::encode(&output[20..52]),
-        "7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4"
+        "fabd9305bdae1e144212c0d0458b86fc0389448875915d91895bcac0f9f9eccb"
     );
     assert_eq!(
         hex::encode(&output[52..]),
-        "1ae6dba4f2a351f05a7145a3138abd1f3f1f307b49bd6ddf7cc8fc957a0e61c7"
+        "5f58a999babc119aeaac653576c2a3293e90ea3f8c986cacf3277561aebf708d"
     );
 }
 
@@ -49,7 +49,7 @@ fn rejects_malformed_lengths() {
 }
 
 #[test]
-#[ignore = "run python3 generate_vector.py in assets/eip-8425 first"]
+#[ignore = "run python3 generate_vector.py from the recovery assets directory"]
 fn generated_bip32_proof() {
     // Cargo runs integration tests from the host crate's directory.
     let vectors = Path::new("../vectors");

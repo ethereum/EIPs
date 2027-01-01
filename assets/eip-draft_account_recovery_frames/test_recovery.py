@@ -1,4 +1,4 @@
-"""Run with python3 -m unittest discover -s assets/eip-8425.
+"""Run with python3 -m unittest discover -p 'test_recovery.py' from this directory.
 
 Set EIP8425_VERIFIER to the compiled eip8425 executable for the proof fixture.
 """
@@ -17,7 +17,7 @@ from unittest.mock import Mock, patch
 from eth_hash.auto import keccak
 
 from generate_vector import vector_witness
-from witness import encode_seed_witness, mnemonic_seed, parse_path
+from witness import encode_presale_witness, encode_seed_witness, mnemonic_seed, parse_path
 
 from recovery import (
     Account, Context, ExceptionalHalt, FrameGas, InvalidRecoveryFrame, OutOfGas,
@@ -31,7 +31,7 @@ SPONSOR = b"\x22" * 20
 DELEGATION = b"\xef\x01\x00" + b"\x33" * 20
 RECOVERED_DELEGATION = b"\xef\x01\x01" + SOURCE
 CODE = b"\x00"  # The test delegate's runtime is one STOP byte.
-TAG = bytes.fromhex("7a8d78fa6bacc0e746028e969e995c83b8f6f59a6765a97608e24bf80808a1f4")
+TAG = bytes.fromhex("fabd9305bdae1e144212c0d0458b86fc0389448875915d91895bcac0f9f9eccb")
 NONCE = bytes(8)
 FRAME_HEADER = NONCE + SOURCE + TAG
 UNVERIFIED_FRAME = FRAME_HEADER + bytes(PROOF_BYTES)
@@ -39,7 +39,7 @@ CONTEXT = Context(chain_id=1, recovery_active=True, payer=SPONSOR)
 SOURCE_ACCOUNT = Account(nonce=1, code=CODE, storage={1: 100})
 WITNESS_CONTEXT = CONTEXT.chain_id.to_bytes(32, "big") + NONCE + SOURCE
 REQUEST = CONTEXT.chain_id.to_bytes(32, "big") + ACCOUNT + FRAME_HEADER
-CLAIM_DIGEST = bytes.fromhex("db93aca1cb3d8a7642d404c82e7f983c81d110d9a2df2cabeb2c9bf5d39dd004")
+CLAIM_DIGEST = bytes.fromhex("77762f714d233c804a0dd970dd452546047a19a198f83eaeae592e5f154e1016")
 ZK_DIR = Path(__file__).resolve().parent / "zk"
 
 
@@ -59,11 +59,11 @@ class WalletInputTests(unittest.TestCase):
         seed = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
         path = bytes.fromhex("80000000 00000001")
         self.assertEqual(vector_witness(), bytes([16, 2]) + seed + path + WITNESS_CONTEXT)
-        intent = b"EIP-8425/recover/v1" + REQUEST[:-len(TAG)]
+        intent = b"EIP-XXXX/recover/v1" + REQUEST[:-len(TAG)]
         tag = hmac.digest(seed, intent, "sha256")
         self.assertEqual(tag, TAG)
         self.assertEqual(keccak(intent + tag).hex(),
-                         "1ae6dba4f2a351f05a7145a3138abd1f3f1f307b49bd6ddf7cc8fc957a0e61c7")
+                         "5f58a999babc119aeaac653576c2a3293e90ea3f8c986cacf3277561aebf708d")
 
     def test_bip39_passphrase(self):
         words = " ".join(["abandon"] * 11 + ["about"])
@@ -74,14 +74,14 @@ class WalletInputTests(unittest.TestCase):
                          "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e5349553"
                          "1f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04")
 
-    def test_witness_cli_requires_path(self):
+    def test_witness_cli_requires_derivation(self):
         result = subprocess.run(
             [sys.executable, ZK_DIR.parent / "witness.py", "--chain-id", "1", "--nonce", "0",
              "--source", SOURCE.hex()],
             stdin=subprocess.DEVNULL, capture_output=True, start_new_session=True,
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn(b"required: --path", result.stderr)
+        self.assertIn(b"--path --presale is required", result.stderr)
         self.assertEqual(result.stdout, b"")
 
     def test_bip32_seed_and_path_encoding(self):
@@ -103,6 +103,26 @@ class WalletInputTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 encode(seed, path)
 
+    def test_presale_seed_encoding(self):
+        for length in (1, 592, 1024):
+            seed = b"\xab" * length
+            self.assertEqual(
+                encode_presale_witness(seed, 1, 0, SOURCE),
+                b"\x00" + length.to_bytes(2, "big") + seed + WITNESS_CONTEXT,
+            )
+        for length in (0, 1025):
+            with self.subTest(length=length), self.assertRaises(ValueError):
+                encode_presale_witness(bytes(length), 1, 0, SOURCE)
+
+    def test_presale_cli_reads_plaintext_bytes(self):
+        seed = bytes(range(16)) * 37
+        result = subprocess.run(
+            [sys.executable, ZK_DIR.parent / "witness.py", "--chain-id", "1", "--nonce", "0",
+             "--source", SOURCE.hex(), "--presale"],
+            input=seed, capture_output=True, check=True,
+        )
+        self.assertEqual(result.stdout, b"\x00\x02\x50" + seed + WITNESS_CONTEXT)
+
     def test_receipt_claim_vector(self):
         def tagged(label, children, words=()):
             data = sha256(label.encode("ascii")).digest() + b"".join(children)
@@ -112,7 +132,7 @@ class WalletInputTests(unittest.TestCase):
         image_id = bytes.fromhex((ZK_DIR / "image-id.hex").read_text().strip())
         zero = bytes(32)
         post = tagged("risc0.SystemState", [zero], [0])
-        journal = ACCOUNT + TAG + keccak(b"EIP-8425/recover/v1" + REQUEST)
+        journal = ACCOUNT + TAG + keccak(b"EIP-XXXX/recover/v1" + REQUEST)
         output = tagged("risc0.Output", [sha256(journal).digest(), zero])
         claim = tagged("risc0.ReceiptClaim", [zero, image_id, post, output], [0, 0])
         self.assertEqual(claim, CLAIM_DIGEST)
@@ -300,7 +320,7 @@ class GeneratedProofTests(unittest.TestCase):
         request = ZK_DIR / "vectors/bip32-vector-1-request.bin"
         proof = ZK_DIR / "vectors/bip32-vector-1-proof.bin"
         missing = [path.name for path in (request, proof) if not path.exists()]
-        generate = "run python3 generate_vector.py in assets/eip-8425"
+        generate = "run python3 generate_vector.py from the recovery assets directory"
         if len(missing) == 2:
             raise unittest.SkipTest(generate)
         if missing:
