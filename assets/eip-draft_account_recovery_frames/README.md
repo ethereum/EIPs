@@ -44,7 +44,7 @@ The verifier needs only the request and proof. It exits 0 on success, 2 for inva
 
 For another account, pipe the output of `witness.py` to `"$prover" prove "$elf" REQUEST_OUT PROOF_OUT`. For BIP-32, supply the wallet's actual full path with `--path`, for example `--path "m/0'/1"`. Use `--path m` for the master key. The helper prompts privately for the BIP-39 mnemonic and passphrase. Use `--raw-seed` to enter the original BIP-32 seed in hex at the hidden prompt.
 
-For a presale wallet, pass `--presale` and supply the exact plaintext seed bytes on standard input. Use the same bytes that the [presale wallet importer](https://github.com/ethereum/go-ethereum/blob/b9f3a3d964ed3d31e710ec7dd66da9181477ecb2/accounts/keystore/presale.go#L88) passes to Keccak-256. The seed and any derivation path are private prover inputs. Share only the public request and proof.
+For a presale wallet, pass `--presale` and supply the exact plaintext seed bytes on standard input. The seed and any derivation path are private prover inputs. Share only the public request and proof.
 
 The EIP reports [prover measurements](../../EIPS/eip-draft_account_recovery_frames.md#prover-measurements) for the test vector and a depth-255 path, and [verification timings](../../EIPS/eip-draft_account_recovery_frames.md#rationale) for the test proof.
 
