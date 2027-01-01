@@ -29,7 +29,7 @@ Owners who miss migration before signature retirement may still hold their origi
 
 ### Activation
 
-A transaction containing a `RECOVER` frame is invalid unless this EIP is active and the [EIP-8425](./eip-8425.md) retirement rules apply to the block. Both can take effect in the same block.
+A transaction containing a `RECOVER` frame is invalid unless both this EIP and [EIP-8425](./eip-8425.md) are active for the block. A fork can activate both EIPs together.
 
 ### Seed recovery
 
@@ -150,9 +150,9 @@ With the same chain ID, nonce and delegate address, repeating the test vector's 
 
 | Case | Expected result |
 | --- | --- |
-| Retirement is active and the recovery fork has yet to activate | A transaction containing `RECOVER` is invalid |
-| This EIP is active and the retirement rules have yet to take effect | A transaction containing `RECOVER` is invalid |
-| Both this EIP and the retirement rules take effect in the same block | An otherwise valid recovery transaction can execute in that block |
+| EIP-8425 activates in an earlier fork | A transaction containing `RECOVER` is invalid until the recovery fork |
+| A transaction contains `RECOVER` before EIP-8425 activates | The transaction is invalid |
+| Both EIPs activate in the same block | An otherwise valid recovery transaction can execute in that block |
 | An earlier frame switched the target to a `0xef0101` delegation | Recovery reverts before proof verification |
 | The migration was rolled back, restoring empty code or a `0xef0100` delegation | The target's code is eligible again |
 | The authorized delegate address has different eligible runtime code at frame entry | The same seed proof verifies |
