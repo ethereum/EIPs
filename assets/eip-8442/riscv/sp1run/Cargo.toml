@@ -1,0 +1,16 @@
+[package]
+name = "sp1run"
+version = "0.1.0"
+edition = "2021"
+
+# sp1-setup.sh puts a clone of SP1 beside this crate.
+[dependencies]
+sp1-sdk = { path = "../sp1/crates/sdk" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+
+# SP1's experimental untrusted programs: code loaded at run time.
+[features]
+mprotect = ["sp1-sdk/mprotect"]
+
+[profile.release]
+debug = false
