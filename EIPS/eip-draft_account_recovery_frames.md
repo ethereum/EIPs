@@ -2,7 +2,7 @@
 title: Account Recovery Frames
 description: Lets owners recover eligible accounts at the same address using a seed proof.
 author: Liyi Guo (@colinlyguo)
-discussions-to: https://ethereum-magicians.org/t/eip-8425-secp256k1-retirement-and-account-recovery/29770
+discussions-to: TBD
 status: Draft
 type: Standards Track
 category: Core
