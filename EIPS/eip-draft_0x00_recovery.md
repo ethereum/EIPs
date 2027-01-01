@@ -1,4 +1,5 @@
 ---
+eip: 8600
 title: 0x00 Validator Balance Recovery
 description: Recover locked 0x00 validator balances via an execution-layer Merkle and BLS signature contract
 author: Kevaundray Wedderburn (@kevaundray)
