@@ -1,18 +1,18 @@
 ---
 title: Key Registry Backfill
-description: Record the public keys registered through EIP-8483 in the System Registry, a fixed number per block
-author: Francesco Risitano (@frisitano), Toni Wahrstätter (@nerolation), Marius van der Wijden (@MariusVanDerWijden), lightclient (@lightclient), Mikhail Kalinin (@mkalinin), Ignacio Hagopian (@jsign), Potuz (@potuz), Kevaundray Wedderburn (@kevaundray)
+description: Record the registered public keys of existing validators and builders in the System Registry, a fixed number per block
+author: Francesco Risitano (@frisitano), Toni Wahrstätter (@nerolation), Marius van der Wijden (@MariusVanDerWijden), lightclient (@lightclient), Mikhail Kalinin (@mkalinin), Ignacio Hagopian (@jsign), Potuz (@potuz), Kevaundray Wedderburn (@kevaundray), Francesco D'Amato (@fradamt)
 discussions-to: <URL>
 status: Draft
 type: Standards Track
 category: Core
 created: 2026-12-30
-requires: 7928, 8037, 8038, 8394, 8483, 8588, 8591
+requires: 7928, 8037, 8038, 8394, 8483, 8530, 8591
 ---
 
 ## Abstract
 
-This EIP records every public key that was registered through [EIP-8483](./eip-8483.md) in the [EIP-8591](./eip-8591.md) System Registry, where the [EIP-8394](./eip-8394.md) deposit contract looks up which keys are in use. The keys are a fixed list that ships with execution clients. It is final once the block in which [EIP-8588](./eip-8588.md) disables the registration contracts is finalized. From a fixed timestamp after that, each block records the next `BACKFILL_ENTRIES_PER_BLOCK` keys with a system call, until the list is exhausted. Deposits stay disabled until then.
+The upgrade that activates [EIP-8530](./eip-8530.md) assigns to validators and builders the public keys they registered through [EIP-8483](./eip-8483.md). This EIP records these keys in the [EIP-8591](./eip-8591.md) System Registry, where the [EIP-8394](./eip-8394.md) deposit contract looks up which keys are in use. The keys are a fixed list that ships with execution clients. It is final once that upgrade is finalized. From a fixed timestamp after that, each block records the next `BACKFILL_ENTRIES_PER_BLOCK` keys with a system call, until the list is exhausted. Deposits stay disabled until then.
 
 ## Motivation
 
@@ -30,7 +30,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 | Name | Value | Comment |
 | - | - | - |
-| `BACKFILL_TIMESTAMP` | `TBD` | Timestamp from which keys are recorded, later than `PQ_REGISTRATION_DISABLE_TIMESTAMP` of [EIP-8588](./eip-8588.md) |
+| `BACKFILL_TIMESTAMP` | `TBD` | Timestamp from which keys are recorded, after the upgrade that activates [EIP-8530](./eip-8530.md) is finalized |
 | `BACKFILL_ENTRIES_PER_BLOCK` | `TBD` | Maximum number of keys recorded in one block |
 | `BACKFILL_ENTRIES_HASH` | `TBD` | `keccak256` of the concatenated entries of `BACKFILL_ENTRIES`, per network |
 | `BACKFILL_CONTRACT_ADDRESS` | `TBD` | Address of the backfill contract |
@@ -44,16 +44,34 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 `BACKFILL_ENTRIES` is a list of 41-byte entries. Each entry is a role byte, `0x00` for a validator and `0x01` for a builder, followed by a 40-byte leanXMSS public key. The list is part of the network configuration of an execution client, like the genesis state, and is not part of any block.
 
-For each network, the list is derived from the logs of the two [EIP-8483](./eip-8483.md) contracts. Each contract emits one anonymous log for every request it accepts. The list holds:
+For each network, the list is derived from the beacon state. The upgrade is the consensus-layer upgrade that activates [EIP-8530](./eip-8530.md). It gives every validator and builder a leanXMSS public key: the key of an [EIP-8483](./eip-8483.md) registration if it has an eligible one, and otherwise a key derived from its BLS public key. The list holds:
 
-1. `0x00 ++ data[68:108]` for every log of the validator contract in which `data[68:100]` is not all zero. These are the registrations. A log in which these bytes are zero is a consolidation and carries no key.
-2. `0x01 ++ data[68:108]` for every log of the builder contract.
+1. `0x00 ++ pubkey` for every validator to which the upgrade assigned the key of a registration, in order of validator index.
+2. `0x01 ++ pubkey` for every builder to which the upgrade assigned the key of a registration, in order of builder index.
 
-In both logs, `data[68:108]` is the leanXMSS public key, the first 40 bytes of `pq_data`. The validator entries come first, then the builder entries, each in the order of their logs on the chain. An entry that equals an earlier one is left out. The list is empty on a network without registrations.
+A validator or builder with a derived key has no entry. The validator entries come first, then the builder entries. An entry that equals an earlier one is left out. The list is empty on a network on which the upgrade assigned no registered key.
+
+The list is computed from two beacon states of the finalized chain: `pre`, the state at the last slot before the epoch of the upgrade, and `post`, the state at the first slot of that epoch. In `pre` the public keys are BLS public keys, in `post` they are the 40-byte leanXMSS public keys. A derived key is the first 40 bytes of the BLS public key, so a key that differs from those bytes is the key of a registration:
+
+```python
+def backfill_entries(pre: BeaconState, post: BeaconState) -> list[bytes]:
+    entries = []
+    for role, old, new in ((b'\x00', pre.validators, post.validators),
+                           (b'\x01', pre.builders, post.builders)):
+        for index in range(len(new)):
+            # One that is not in `pre` was created at the upgrade and holds a derived key.
+            if index < len(old) and new[index].pubkey != old[index].pubkey[:40]:
+                entry = role + new[index].pubkey
+                if entry not in entries:
+                    entries.append(entry)
+    return entries
+```
+
+The file that a client ships is the concatenation of these entries.
+
+The upgrade is the only point at which a registration takes effect, so the list is final once the upgrade is finalized. `BACKFILL_TIMESTAMP` MUST be later than that. The list ships with client releases, which can only be built afterwards.
 
 `BACKFILL_ENTRIES_HASH` is the `keccak256` hash of all entries, concatenated in the order of the list. It is set once the list of a network is final, and from then on the list of that network is the one with this hash. The rule above is how the list is built and how anyone can check the hash.
-
-The contracts accept no request from the disabling block of [EIP-8588](./eip-8588.md) on, so the list is final once that block is. `BACKFILL_TIMESTAMP` MUST be later than `PQ_REGISTRATION_DISABLE_TIMESTAMP`. The list ships with client releases, which can only be built once the disabling block is finalized, so the two timestamps are at least that far apart.
 
 ### Backfill contract
 
@@ -124,13 +142,19 @@ Recording a key writes one new storage slot. In the gas schedule of [EIP-8037](.
 
 `BACKFILL_ENTRIES_PER_BLOCK` is to be set from the same benchmarks, so that a block at the gas limit plus the backfill stays within the execution time and state growth that clients are tested for. The work is not paid for by any transaction, so it comes on top of the worst case of a block. It ends when the backfill is complete: 600,000 entries take 2,344 blocks at 256 entries per block and 586 blocks at 1,024.
 
-### A list defined by the execution layer
+### Only the keys in use
 
-A registered key is a key for which its holder has published a proof of possession. A validator or builder can hold a registered key that did not come through the deposit contract only if that key was registered through [EIP-8483](./eip-8483.md). Every such key appears in a log of those contracts. The execution layer cannot know which registrations the consensus layer accepts, or when it processes them, so the list takes all of them. It then depends on the execution chain alone, and it does not change after the contracts are disabled, whatever the consensus layer still has to process.
+A registered key is a key for which its holder has published a proof of possession. After the upgrade, a validator or builder holds a registered key that did not come through the deposit contract only if the upgrade assigned it. A registration that is not eligible at the upgrade never takes effect, because the consensus layer processes no registration afterwards. The keys the upgrade assigned are therefore all the registry needs, and every entry belongs to a validator or builder.
 
-The list is therefore a superset of the registered keys in use. It also holds keys that were replaced by a later registration, keys of requests that the consensus layer ignored, and keys of requests that were still queued when the contracts were disabled. An entry too many keeps a key from being claimed through the deposit contract. Its holder has to use a new key.
+The list could instead hold every key that was ever sent to the registration contracts, which can be read from the execution chain alone. That list would also contain keys that were replaced by a later registration and keys of requests that never took effect. Such a key would be marked as in use without a validator behind it: its holder could not deposit with it, and a top-up for it would be accepted although the consensus layer has nothing to credit. Anyone could also lengthen that list, and with it the backfill, by sending registrations.
 
-A validator or builder that never registered keeps a key that the consensus layer derives for it. Such a key is in no log and not in the list. It needs no entry, because the deposit contract accepts a new key only with a proof of possession (see [Keys that were never registered](#keys-that-were-never-registered)).
+A validator or builder that never registered holds a derived key and has no entry. It needs none, because the deposit contract accepts a new key only with a proof of possession (see [Keys that were never registered](#keys-that-were-never-registered)).
+
+### Two states
+
+After the upgrade a registered key and a derived key cannot be told apart from the new state alone, because it no longer holds the BLS public keys. The state before the upgrade supplies them. Comparing the two states reads the outcome of the upgrade and does not repeat its rules for which registration is eligible.
+
+A list of every key in the new state, derived ones included, would need one state and no comparison. It would have an entry for every validator that ever existed, which makes the list and the backfill several times longer.
 
 ### A list in the client
 
@@ -164,23 +188,23 @@ This EIP requires a hard fork. It changes no existing contract and no transactio
 
 ### Correctness of the entry list
 
-A registered key that is missing from the list is not protected: a deposit for it passes the check although a validator already uses it. A key that is in the list by mistake can never be used for a new validator. `BACKFILL_ENTRIES_HASH` pins the list, but no block and no state commits to it, and the state transition does not check it. Anyone can rebuild the list from the receipts of the execution chain and compare its hash, and this should be done independently before the value is set.
+A registered key that is missing from the list is not protected: a deposit for it passes the check although a validator already uses it. A key that is in the list by mistake can never be used for a new validator. `BACKFILL_ENTRIES_HASH` pins the list, but no block and no state commits to it, and the state transition does not check it. Anyone can rebuild the list from the two beacon states and compare its hash, and this should be done independently before the value is set. Running the upgrade of the consensus specification on the state before it is a second way to obtain `post`, and the two should agree. Beacon nodes prune old states, so the two states have to be kept when the upgrade happens.
 
-### Registrations after the list is fixed
+### Keys assigned after the upgrade
 
-The list is complete because [EIP-8588](./eip-8588.md) disables the registration contracts before it is built. Requests that were queued at that point are in the list already. A fork that lets these contracts accept new requests again has to make sure that the registry holds the keys of those requests before a deposit for them can pass. Otherwise a validator can obtain a key that the registry does not hold. This EIP does not specify how.
+The list is complete because no registration takes effect after the upgrade. A fork that lets a validator or builder obtain a registered key later, other than through the deposit contract, has to make sure that the registry holds that key before a deposit for it can pass. This EIP does not specify how.
 
-### Keys that no validator uses
+### Finality of the upgrade
 
-A key enters the list only with a proof of possession signed by its holder, so nobody can block a key whose holder never published one. Anyone can add keys of their own by sending registrations, and pays the gas of each, including the verification of its proof of possession. This makes the list and the backfill longer, and adds one storage slot per key to the registry.
+Before the upgrade is finalized, two branches can assign different keys, so a list built earlier can be wrong. The list MUST be taken from the finalized chain.
 
-A request that was still queued when the contracts were disabled never reaches the consensus layer, but its key is in the list. That key cannot be used for a deposit afterwards. A validator in this position needs a new key to deposit again.
+### Exited validators
 
-The deposit contract accepts a top-up for any key that the registry holds. For a key in the list that no validator uses, it therefore accepts a top-up that the consensus layer cannot credit. [EIP-8394](./eip-8394.md) has to define what happens to such a top-up.
+The key of a validator or builder that exits stays in the registry. It cannot be used for a new deposit.
 
 ### Keys that were never registered
 
-A validator or builder without a registration holds a key that the consensus layer derives for it, and that key is not in the registry. This is safe only if nobody, including the owner, can produce a proof of possession for such a key. If the owner could, the attack described in the Motivation would work with that key. This EIP relies on the consensus layer to derive these keys accordingly.
+A validator or builder without an eligible registration holds a key that the upgrade derives from its BLS public key, and that key is not in the registry. This is safe only if nobody, including the owner, can produce a proof of possession for such a key. If the owner could, the attack described in the Motivation would work with that key. This EIP relies on the consensus layer to derive these keys accordingly.
 
 ### Write access to the registry
 
