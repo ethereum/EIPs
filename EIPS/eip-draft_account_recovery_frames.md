@@ -37,7 +37,7 @@ For BIP-32, use the wallet's original 16- to 64-byte seed and the full derivatio
 
 For a 2014 Ethereum presale wallet, decrypt the wallet file locally and use the exact plaintext seed bytes. If the plaintext is a hex string, use its ASCII bytes as the seed. A backup of the original seed bytes grants the same recovery authority for either derivation.
 
-For a delegated account, `RECOVER` requires an [EIP-7851](./eip-7851.md) `0xef0100` delegation and a key derived directly from the original seed under one of the [supported derivations](#proof-statement). Even with the original seed, owners cannot use the proof to recover an account whose key comes from a wallet signature or from applying a tweak to a seed-derived key. For example, [ERC-5564](./eip-5564.md) scheme 1 adds a per-payment offset to the recipient's spending key.
+For a delegated account, `RECOVER` requires an ECDSA-enabled delegation (`0xef0100`) under [EIP-7851](./eip-7851.md) and a key derived directly from the original seed under one of the [supported derivations](#proof-statement). Even with the original seed, owners cannot use the proof to recover an account whose key comes from a wallet signature or from applying a tweak to a seed-derived key. For example, [ERC-5564](./eip-5564.md) scheme 1 adds a per-payment offset to the recipient's spending key.
 
 ### Submission and execution
 
