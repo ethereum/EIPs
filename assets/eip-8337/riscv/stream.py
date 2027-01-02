@@ -1,4 +1,4 @@
-"""The streaming JIT: opt.py's compiler in one forward pass, at 64
+"""The JIT compiler: opt.py's compiler in one forward pass, at 64
 bits (Stream64) and at 256 (Stream256).
 
 opt.py runs its emitter over the whole code twice, the first time to

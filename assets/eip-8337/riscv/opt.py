@@ -1,11 +1,11 @@
-"""The streaming JIT's compiler, in two passes: naive.py's Translate64
+"""The AOT compiler, in two passes: naive.py's Translate64
 with the simple optimizations a baseline compiler makes.  Two passes
 over the code, each linear in its size: the first learns what the
 second needs to know ahead of time, the second emits.  stream.py
-emits the same code in one pass, a block at a time; this form plans
-the loop tables a client keeps from deploy (stream.py, loop_table).
-naive.py stays as it is, the naive baseline these are measured
-against.
+emits the same code in one pass, a basic block at a time; this form
+plans the loop tables a client keeps from deploy (stream.py,
+loop_table).  naive.py stays as it is, the naive baseline these are
+measured against.
 
   * Stack shuffling is renaming.  Between the points where control
     joins or leaves -- a label, a branch, a call, a return -- the

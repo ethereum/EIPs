@@ -57,6 +57,19 @@ case "\$1" in
 esac
 EOF
 chmod +x /tmp/rv/bin/mpicc
+# The prover's build runs a bare `make -j`: a compiler for every file at
+# once.  On a machine with 8 GB that ran 32 of them and the kernel killed
+# the build for lack of memory (1 Jan 2027).  This gives the -j a number.
+cat > /tmp/rv/bin/make <<'EOF'
+#!/bin/sh
+n=${ZISK_MAKE_JOBS:-2}
+for a in "$@"; do
+  shift
+  case "$a" in -j) set -- "$@" "-j$n";; *) set -- "$@" "$a";; esac
+done
+exec /usr/bin/make "$@"
+EOF
+chmod +x /tmp/rv/bin/make
 export PATH=/tmp/rv/bin:$PATH
 
 # 3. clone and build
