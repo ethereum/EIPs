@@ -1,0 +1,45 @@
+@startuml
+skinparam backgroundColor #ffffff
+skinparam defaultFontColor #1f2937
+skinparam defaultFontSize 18
+skinparam defaultFontName Arial
+skinparam ParticipantPadding 12
+skinparam SequenceMessageAlign center
+skinparam ParticipantFontSize 18
+skinparam SequenceGroupFontSize 18
+skinparam SequenceGroupHeaderFontSize 18
+skinparam NoteFontSize 18
+skinparam shadowing false
+skinparam ArrowColor #5b6b8c
+skinparam sequence {
+  ParticipantBackgroundColor #eef2fb
+  ParticipantBorderColor #5b6b8c
+  ParticipantFontColor #1f2937
+  ParticipantFontSize 18
+  MessageFontSize 18
+  GroupFontSize 18
+  GroupHeaderFontSize 18
+  LifeLineBorderColor #5b6b8c
+  GroupBorderColor #5b6b8c
+  GroupBackgroundColor #f8fafc
+  GroupHeaderFontColor #1f2937
+}
+skinparam NoteBackgroundColor #dfe5fb
+skinparam NoteBorderColor #5b6b8c
+skinparam NoteFontColor #1f2937
+hide footbox
+title Consensus layer processing
+participant "Execution requests" as Requests
+participant "Consensus layer" as CL
+Requests -> CL : Verified XMSS public keys\n32 bytes per request
+CL -> CL : Decode VoluntaryExitRequest(pubkey)
+CL -> CL : Check current-state authority\nand validator eligibility
+alt Validator is eligible
+CL -> CL : initiate_validator_exit\nApply churn and withdrawal-delay rules
+else Unknown or ineligible validator
+CL -> CL : Ignore request\nNo automatic retry
+end
+note over Requests, CL
+During CL parent-payload processing.\nNo signed epoch or request-age timeout.
+end note
+@enduml
