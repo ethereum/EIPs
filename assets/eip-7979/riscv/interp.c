@@ -1,6 +1,7 @@
-/* Baseline EVM interpreter for the 2x2 measurement.
+/* The floor: a plain EVM interpreter, the interp rows.
  *
- * This is the status quo cell: bytecode interpreted at run time, with
+ * evmone is the status quo of the tables; this is the least a client
+ * could do.  Bytecode interpreted at run time, with
  * everything a mainnet client must do — JUMPDEST analysis before the
  * first instruction, a dynamic destination check at every jump, a gas
  * charge and stack bounds check at every step, the charge for memory
@@ -242,8 +243,9 @@ op_swap:   { u64 n = op - 0x8F; NEED(n + 1);
     t = stk[sp-1]; stk[sp-1] = stk[sp-1-n]; stk[sp-1-n] = t; pc++; } goto next;
 
 op_callsub: NEED(1); { u64 d = stk[sp-1].w[0];
+    /* a CALLDEST that is an instruction: a 0xBB in PUSH data is not one */
     if ((stk[sp-1].w[1] | stk[sp-1].w[2] | stk[sp-1].w[3]) || d >= CODE_LEN
-        || CODE[d] != 0xBB) __rt_trap("CALLSUB to non-CALLDEST");
+        || !jd[d] || CODE[d] != 0xBB) __rt_trap("CALLSUB to non-CALLDEST");
     if (rsp >= RSTACK_LIMIT) __rt_trap("return stack overflow");
     rstack[rsp++] = (u32)(pc + 1);
     sp--; pc = d; } goto next;

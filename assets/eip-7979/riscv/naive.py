@@ -1,9 +1,9 @@
 """The naive compiler: validated EVM code to RISC-V assembly, each
-instruction by itself, from a template, in one pass over the bytecode
-with no second look.  Its output is measured as if cached.  The
-streaming JIT (stream.py, on opt.py) starts from the same facts and
-keeps the stack in registers; the LLVM rows (llvm.py) are a practical
-target that is hard to beat.
+instruction by itself, in one pass over the bytecode with no second
+look.  Its output is measured as if cached.  The JIT compiler
+(stream.py, on opt.py) starts from the same facts and keeps the stack
+in registers; the LLVM rows (llvm.py) are a practical target that is
+hard to beat.
 
 The input is bytecode whose static control flow has been proven by
 a validator (see validator.py in ../yul-compiler); the translator

@@ -17,7 +17,7 @@ but keeps one dispatch per operation:
 
 Registers are frame-relative: a call bumps the base by the caller's
 retained items, so the callee's registers alias its arguments in
-place, exactly the JIT translator's 256-bit frame discipline.
+place, exactly the JIT compiler's 256-bit frame discipline.
 
 The IR instruction is four uint16 fields and one int64 immediate:
 op, a (result / condition / k / need), b (operand), c (operand),

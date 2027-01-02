@@ -2,7 +2,8 @@
 alone and together, by every way of running the code that is here.
 
 Baselines (rows of real interpreters, on today's code; evmone is the
-status quo of each table when present, and the ratios are taken to it):
+status quo.  The ratios of every table are taken to the floor,
+interp/256, and these are rows like any other):
   evmone      evmone's Baseline interpreter, in both tables
               (RV_EVMONE names the binary evmone-setup.sh builds for
               qemu, RV_EVMONE_ZISK the object it builds for Zisk,
@@ -15,15 +16,20 @@ Cells (one row each in the tables; kernels are the columns).  A name
 ends in the width of its words: /256 is today's EVM, /64 uses the
 proposed 64-bit opcodes.  The interp cells run today's code; the rest
 run code with EIP-7979's instructions, validated:
-  interp/256  this harness's own interpreter
+  simple/256  the floor: the simplest interpreter, one loop and one
+              switch (simple.c)
+  interp/256  this harness's own interpreter, with a jump table
   interp/64   the same interpreter
-  ir/256      translated at deploy to a register code, then interpreted
+  ir/256      compiled at deploy to a register code, then interpreted
   ir/64       the same
-  naive/256   compiled naively, each instruction by itself, from a
-              template, in one pass (naive.py)
+  naive/256   compiled naively, each instruction by itself, in one
+              pass (naive.py)
   naive/64    the same
-  jit/256     the streaming JIT: compiled a block at a time, as the
-              code first runs, from the tables kept at deploy
+  aot/256     compiled at deploy, the whole code, in two passes each
+              linear in its size (opt.py).  Values are held as in jit/256
+  aot/64      the same, every value in a register
+  jit/256     the JIT compiler: compiled a basic block at a time, as
+              the code first runs, from the tables kept at deploy
               (stream.py).  A value that fits 64 bits is in a machine
               register; a wider one is in memory, its arithmetic the
               interpreter's own (u256.c)
@@ -69,7 +75,7 @@ from asm import Hand                                # noqa: E402
 from evm64 import compile_yul, compile_yul64        # noqa: E402
 from naive import Translate64, Translate256           # noqa: E402
 from stream import Stream64, Stream256, loop_table     # noqa: E402
-from opt import Opt256                              # noqa: E402
+from opt import Opt64, Opt256                              # noqa: E402
 from ir import translate_ir, ir_ops_h               # noqa: E402
 from llvm import translate_llvm                     # noqa: E402
 import validator                            # noqa: E402
@@ -446,7 +452,7 @@ def compile_objects(vm=None):
     extra0 = VMS[vm][1] if vm else []
     # u256.c leaves alone the registers the 256-bit compiler keeps values in
     fixed = ["-ffixed-" + reg for reg in Opt256.FIXED]
-    for src in ("interp.c", "runtime.c", "u256.c"):
+    for src in ("simple.c", "interp.c", "runtime.c", "u256.c"):
         obj = os.path.join(BUILD, src.replace(".c", suffix + ".o"))
         r = sh(GCC + CFLAGS + extra0 + (fixed if src == "u256.c" else []) +
                ["-Wall", "-c", "-o", obj, os.path.join(HERE, src)])
@@ -474,7 +480,7 @@ def prog_data(code, calldata):
 
 
 def build(tag, code, calldata, asm=None, ir_width=None, vm=None,
-          prefix=False):
+          prefix=False, simple=False):
     """Link a bytecode-interpreter binary (default), a translated binary
     (asm given), or an IR-interpreter binary (ir_width given) — for
     qemu, or for a zkVM (vm "zisk" or "sp1")."""
@@ -494,6 +500,8 @@ def build(tag, code, calldata, asm=None, ir_width=None, vm=None,
         with open(pi, "w") as f:
             f.write(translate_ir(code))
         parts += [pi, os.path.join(BUILD, f"interp_ir{ir_width}{suffix}.o")]
+    elif simple:
+        parts.append(os.path.join(BUILD, f"simple{suffix}.o"))
     else:
         parts.append(os.path.join(
             BUILD, f"interp{'_p' if prefix else ''}{suffix}.o"))
@@ -678,6 +686,8 @@ def cells(name, src, calldata, vm=None):
     t = name.replace(" ", "_")
     z = vm
     return {
+        "simple/256": build(f"{t}_s256", leg256, calldata, simple=True,
+                            vm=z),
         "interp/256": build(f"{t}_i256", leg256, calldata, vm=z),
         "interp/64":  build(f"{t}_i64", leg64, calldata, vm=z),
         "ir/256":     build(f"{t}_r256", new256, calldata, ir_width=256,
@@ -688,12 +698,19 @@ def cells(name, src, calldata, vm=None):
                             Translate256(new256).translate(), vm=z),
         "naive/64":   build(f"{t}_j64", new64, calldata,
                             Translate64(new64).translate(), vm=z),
-        "jit/256":    build(f"{t}_t256", new256, calldata,
-                            Stream256(new256, loop_table(new256, Opt256)
-                                      ).translate(), vm=z),
-        "jit/64":     build(f"{t}_t64", new64, calldata,
+        "aot/256":    build(f"{t}_a256", new256, calldata,
+                            Opt256(new256).translate(), vm=z),
+        "aot/64":     build(f"{t}_a64", new64, calldata,
+                            Opt64(new64).translate(), vm=z),
+        # A zkVM's guest cannot make code as it runs: there the compiled
+        # rows are the AOT's alone (sp1-loaded/ measures the JIT's case).
+        **({"jit/256": build(f"{t}_t256", new256, calldata,
+                             Stream256(new256, loop_table(new256, Opt256)
+                                       ).translate(), vm=z),
+            "jit/64": build(f"{t}_t64", new64, calldata,
                             Stream64(new64, loop_table(new64)).translate(),
-                            vm=z),
+                            vm=z)}
+           if vm is None else {}),
         **({"llvm/256": build_llvm(f"{t}_l256", new256, calldata, 256,
                                    vm=z),
             "llvm/64": build_llvm(f"{t}_l64", new64, calldata, 64, vm=z)}
@@ -701,10 +718,19 @@ def cells(name, src, calldata, vm=None):
     }
 
 
-CELL_ORDER = ["interp/256", "interp/64", "ir/256", "ir/64",
-              "naive/256", "naive/64", "jit/256", "jit/64",
-              ] + \
-    (["llvm/256", "llvm/64"] if HAVE_LLVM else [])
+# The row every ratio is taken to: the floor, a plain interpreter.
+REFERENCE = "interp/256"
+
+
+def cell_order(vm=None):
+    """The cells cells() builds, in the order of the tables' rows."""
+    return (["simple/256", "interp/256", "interp/64", "ir/256", "ir/64",
+             "naive/256", "naive/64", "aot/256", "aot/64"] +
+            (["jit/256", "jit/64"] if vm is None else []) +
+            (["llvm/256", "llvm/64"] if HAVE_LLVM else []))
+
+
+CELL_ORDER = cell_order()
 
 
 def check_examples():
@@ -748,21 +774,22 @@ def check_counter():
 
 def print_table(title, table):
     """VMs as rows, kernels as columns: the counts, then the ratio of
-    each VM to the status quo -- the first row, a real interpreter when
-    one is present -- and the geometric mean of a row's ratios, a
-    crude mark of its merit.  table is {kernel: {row: count}}."""
+    each VM to the reference -- the floor, interp/256 -- and the
+    geometric mean of a row's ratios, a crude mark of its merit.
+    table is {kernel: {row: count}}."""
     names = list(table)
     rows = list(table[names[0]])
+    base = REFERENCE if REFERENCE in rows else rows[0]
     w = max(len(n) for n in names) + 2
     print(f"\n{title}\n")
     print(f"{'VM':12s}" + "".join(f"{n:>{w}s}" for n in names))
     for cell in rows:
         print(f"{cell:12s}" + "".join(f"{table[n][cell]:{w}d}" for n in names))
-    print(f"\nratio to {rows[0]}")
+    print(f"\nratio to {base}")
     print(f"{'VM':12s}" + "".join(f"{n:>{w}s}" for n in names)
           + f"{'geo mean':>{w}s}")
     for cell in rows:
-        ratios = [table[n][rows[0]] / table[n][cell] for n in names]
+        ratios = [table[n][base] / table[n][cell] for n in names]
         mean = math.prod(ratios) ** (1 / len(ratios))
         print(f"{cell:12s}" + "".join(f"{r:{w}.1f}" for r in ratios)
               + f"{mean:{w}.1f}")
@@ -825,13 +852,13 @@ def measure_zisk(which=None):
         exp256 = word(oracle(n, (1 << 256) - 1)).hex()
         exp64 = word(oracle(n, MASK64)).hex()
         want = {c: exp64 if c.endswith("/64") else exp256
-                for c in CELL_ORDER}
+                for c in cell_order("zisk")}
         counts = {}
         if EVMONE_ZISK:
             counts["evmone"] = measure_evmone_zisk(name, src, calldata, exp256)
         if ethrex.ETHREX:
             counts["ethrex"] = measure_ethrex(name, src, n, exp256)
-        for cell in CELL_ORDER:
+        for cell in cell_order("zisk"):
             got = run_zisk(bins[cell])
             assert got == want[cell], f"{name} [{cell}]: {got!r}"
             counts[cell] = count_zisk(bins[cell])
@@ -907,7 +934,7 @@ def measure_sp1(which=None):
         exp256 = word(oracle(n, (1 << 256) - 1)).hex()
         exp64 = word(oracle(n, MASK64)).hex()
         want = {c: exp64 if c.endswith("/64") else exp256
-                for c in CELL_ORDER}
+                for c in cell_order("sp1")}
         for bits, exp in ((256, exp256), (64, exp64)):
             bins[f"c/{bits}"] = build_c(k, calldata, vm="sp1", bits=bits)
             want[f"c/{bits}"] = exp
