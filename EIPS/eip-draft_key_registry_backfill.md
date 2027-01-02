@@ -1,4 +1,5 @@
 ---
+eip: 8598
 title: Key Registry Backfill
 description: Record the registered public keys of existing validators and builders in the System Registry, a fixed number per block
 author: Francesco Risitano (@frisitano), Toni Wahrstätter (@nerolation), Marius van der Wijden (@MariusVanDerWijden), lightclient (@lightclient), Mikhail Kalinin (@mkalinin), Ignacio Hagopian (@jsign), Potuz (@potuz), Kevaundray Wedderburn (@kevaundray), Francesco D'Amato (@fradamt)
