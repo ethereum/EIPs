@@ -12,7 +12,9 @@ on:
       - created
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Group runs by PR. Comments that don't ask for a rerun get their own group, so
+  # they can't cancel a run in flight.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (contains(github.event.comment.body, '@eth-bot rerun') && github.event.issue.number) || inputs.pr_number || github.run_id }}
   cancel-in-progress: true
 
 name: Auto Review Bot Trigger
