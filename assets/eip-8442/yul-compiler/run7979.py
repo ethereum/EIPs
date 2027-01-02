@@ -192,7 +192,8 @@ def execute(code, calldata=b"", gas_limit=10_000_000):
                 return ("revert", bytes(memory[i:i + n]), gas)
             elif op == CALLSUB:
                 dest = stack.pop()
-                if dest >= len(code) or code[dest] != CALLDEST:
+                # a CALLDEST that is an instruction, not a 0xBB in PUSH data
+                if dest not in labels or code[dest] != CALLDEST:
                     return ("CALLSUB to non-CALLDEST", b"", gas)
                 if len(rstack) >= 1024:
                     return ("return stack overflow", b"", gas)

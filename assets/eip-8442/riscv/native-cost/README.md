@@ -41,16 +41,16 @@ a real translator would emit machine code, fewer bytes, and resolve
 its own branches, and that was not built.  It starts from the tables
 validation leaves behind (`tables.py` writes them from
 `naive.annotate`), so the walk that computes them is counted as
-validation, not here.  And it is the 64-bit translator alone: the
-256-bit templates are longer.
+validation, not here.  And it is the 64-bit translator alone: at 256
+bits each instruction's code is longer.
 
 On the sizes: the naive compiler's output is the bulkiest because it
 emits every subroutine twice, the second copy testing the stack block
-by block.  The streaming JIT emits one copy where validation has
-shown that neither stack can overflow, as here.  At 256 bits each
-operation carries both its forms, for values that fit a register and
-for values that do not, and the arithmetic they call is not counted:
-`u256.c` is linked once, whatever the code.
+by block.  The JIT compiler emits one copy where validation has shown
+that neither stack can overflow, as here.  At 256 bits each operation
+carries both its forms, for values that fit a register and for values
+that do not, and the arithmetic they call is not counted: `u256.c` is
+linked once, whatever the code.
 
 ## What this bears on
 
@@ -62,8 +62,9 @@ validation, not by a heuristic: only validated code can be compiled.
 2. Interpret what is not validated, and compile the rest at deploy.
 3. Interpret to start, and compile validated code as it first runs.
 
-One compiler serves both: the streaming JIT is a single pass, and can
-make it over the whole code at deploy as well as a block at a time.
+One compiler serves both: the JIT compiler is a single pass, and can
+make it over the whole code at deploy as well as a basic block at a
+time.
 
 Every row of the tables charges exactly the gas the EVM would, and
 stops where the EVM would at either limit (`../gas_exact.py`,

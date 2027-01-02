@@ -5,14 +5,14 @@
  * the runtime this small makes the instruction counts pure: the
  * count is the EVM execution and nothing else.
  *
- * Three targets from one file.  Default: Linux user mode under
+ * Four targets from one file.  Default: Linux user mode under
  * qemu-riscv64 (write and exit syscalls).  With -DZISK (and zisk.ld,
  * -mcmodel=medany): the Zisk zkVM emulator, where output is a
  * memory-mapped UART at 0xa0400200, exit is the same ecall 93, and
  * _start must set up its own stack.  With -DSP1 (and sp1.ld,
  * -mcmodel=medany): the SP1 zkVM, whose system calls take their number
  * in t0, which halts by its own protocol, and where _start must set up
- * its own stack.
+ * its own stack.  With -DNATIVE: x86-64 Linux with no emulator, timed.
  */
 typedef unsigned long u64;
 
@@ -53,6 +53,38 @@ static void halt(long code)
     for (long i = 0; i < 8; i++)
         sys(0x1A, i, 0, 0);
     sys(0x00, code, 0, 0);
+    for (;;) ;
+}
+#elif defined(NATIVE)
+/* x86-64 Linux, run by the processor itself: for wall-clock time
+ * (native.py).  The run is timed from the entry to the exit, by the
+ * monotonic clock, and the time is the last line written. */
+static long sys(long n, long a, long b, long c)
+{
+    long r;
+    asm volatile("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b), "d"(c)
+                 : "rcx", "r11", "memory");
+    return r;
+}
+
+static void out(const char *s, u64 n) { sys(1, 1, (long)s, n); }
+
+static u64 now(void)
+{
+    u64 ts[2];
+    sys(228, 1, (long)ts, 0);           /* clock_gettime(CLOCK_MONOTONIC) */
+    return ts[0] * 1000000000 + ts[1];
+}
+
+static u64 started;
+void __rt_note(u64 v);
+
+static void halt(long code)
+{
+    u64 ns = now() - started;
+    out("ns ", 3);
+    __rt_note(ns);
+    sys(60, code, 0, 0);
     for (;;) ;
 }
 #else
@@ -169,6 +201,21 @@ asm(".section .text.init, \"ax\"\n"
 
 void zisk_start(void)
 {
+    evm_entry();
+    __rt_trap("fell off the end of evm_entry");
+}
+#elif defined(NATIVE)
+/* The kernel enters with the stack aligned; a call leaves it as the
+ * ABI expects a function to find it. */
+asm(".globl _start\n"
+    "_start:\n"
+    "\txor %ebp, %ebp\n"
+    "\tcall native_start\n"
+    "\thlt\n");
+
+void native_start(void)
+{
+    started = now();
     evm_entry();
     __rt_trap("fell off the end of evm_entry");
 }
