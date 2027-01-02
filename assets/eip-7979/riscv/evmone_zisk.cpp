@@ -1,10 +1,10 @@
-// Runs one EVM bytecode in evmone, once, in the Zisk zkVM, and prints the
-// result as evmone_run.cpp does:
+// Runs one EVM bytecode in evmone, once, in the Zisk zkVM (or, with -DSP1,
+// in the SP1 zkVM), and prints the result as evmone_run.cpp does:
 //
 //   status S gas_used G output HEX
 //
 // harness.py links this with a kernel's code for the evmone row of its Zisk
-// table.  evmone-setup.sh builds it.
+// and SP1 tables.  evmone-setup.sh builds it, once for each.
 //
 // Zisk runs bare RV64IMA: there is no operating system and no C library.
 // So this file is also the little of a C and C++ library that evmone's
@@ -33,9 +33,18 @@ constexpr int64_t GAS = 10'000'000'000;
 
 void out(const char* s, size_t n)
 {
+#ifdef SP1
+    // SP1's WRITE: number 2 in t0, descriptor 1, buffer, length.
+    register long t0 asm("t0") = 2;
+    register long a0 asm("a0") = 1;
+    register long a1 asm("a1") = reinterpret_cast<long>(s);
+    register long a2 asm("a2") = static_cast<long>(n);
+    asm volatile("ecall" : "+r"(a0), "+r"(t0) : "r"(a1), "r"(a2) : "memory");
+#else
     auto* uart = reinterpret_cast<volatile unsigned char*>(0xa0400200);
     for (size_t i = 0; i < n; ++i)
         *uart = static_cast<unsigned char>(s[i]);
+#endif
 }
 
 void out(const char* s)
@@ -58,9 +67,27 @@ void out(uint64_t v)
 
 [[noreturn]] void halt(long status)
 {
+#ifdef SP1
+    // SP1's halt: commit the digest of the (empty) public values and the
+    // (zero) digest of deferred proofs, eight words each, then HALT.
+    static const unsigned empty[8] = {0x42c4b0e3, 0x141cfc98, 0xc8f4fb9a, 0x24b96f99,
+                                      0xe441ae27, 0x4c939b64, 0x1b9995a4, 0x55b85278};
+    auto sys = [](long n, long a, long b) {
+        register long t0 asm("t0") = n;
+        register long a0 asm("a0") = a;
+        register long a1 asm("a1") = b;
+        asm volatile("ecall" : "+r"(a0), "+r"(t0) : "r"(a1) : "memory");
+    };
+    for (long i = 0; i < 8; ++i)
+        sys(0x10, i, empty[i]);
+    for (long i = 0; i < 8; ++i)
+        sys(0x1A, i, 0);
+    sys(0x00, status, 0);
+#else
     register long a7 asm("a7") = 93;
     register long a0 asm("a0") = status;
     asm volatile("ecall" : : "r"(a7), "r"(a0));
+#endif
     for (;;)
     {
     }
@@ -265,7 +292,11 @@ std::unique_ptr<Tracer> create_instruction_counter(std::string_view)
 asm(".section .text.init, \"ax\"\n"
     ".globl _start\n"
     "_start:\n"
+#ifdef SP1
+    "\tli sp, 0x78000000\n"
+#else
     "\tla sp, __zstack_top\n"
+#endif
     "\tcall zisk_start\n"
     "1:\tj 1b\n"
     ".text\n");

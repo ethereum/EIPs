@@ -13,41 +13,65 @@ code:
 
 | How the code runs | When the work is done | Rows |
 |---|---|---|
-| Interpreted | every run | `evmone`, `evmone/adv`, `ethrex`, `interp` |
-| Translated to a register code, then interpreted | once, at deploy | `ir` |
-| Naive compiler: each instruction by itself, from a template | as the code first runs, or at deploy; it is one pass | `naive` |
-| Streaming JIT: a block at a time, the stack kept in registers | as the code first runs, from small tables kept at deploy | `jit` |
+| Interpreted | every run | `simple`, `interp`, `evmone`, `evmone/adv`, `ethrex` |
+| Compiled to a register code, then interpreted | once, at deploy | `ir` |
+| Naive compiler: each instruction by itself, in one pass | once, at deploy | `naive` |
+| AOT (ahead-of-time) compiler: the whole code, in two passes, the stack kept in registers | once, at deploy | `aot` |
+| JIT (just-in-time) compiler: a basic block at a time, the stack kept in registers | as the code first runs, from small tables kept at deploy | `jit` |
 | LLVM at -O2 | apart from deploy, with no bound on compile time | `llvm` |
 | Hand-written C: the kernel itself in C, never EVM code | compiled beforehand | `c` |
+
+`aot` and `jit` are two compilers, and here they emit the same code
+(`stream_test.py` checks it, byte for byte), so their rows agree to the
+instruction.  That is a finding about these two, not a rule: another
+client's could differ widely.  The two zkVM tables have `aot` alone: a
+zkVM's guest cannot make code as it runs, and what those tables cost
+is code built in beforehand.  `../sp1-loaded/` costs the JIT's case in
+a zkVM, code loaded as the guest runs.  Until 2 January 2027 the zkVM
+tables named these rows `jit`; the figures are the same.
+
+`simple` is the floor: the simplest interpreter, one loop and one
+switch, all of it in `simple.c`, 194 lines.  It does what a client must
+and nothing more.  `interp` does the same work with a jump table in
+place of the switch, and the 64-bit instructions besides; it is 3%
+ahead of `simple` in instructions, 10% in Zisk's cost and 7% in SP1's
+gas.  `simple_test.py` checks that the two return the same results and
+charge the same gas.
 
 A row's name ends in the width of its words: `/256` is the EVM's own
 256 bits, and `/64` uses the 64-bit opcodes.  evmone and ethrex are
 real interpreters, running today's code.  evmone's Baseline
-interpreter is the status quo of both tables, the instruction counts
-and the Zisk costs; ethrex's, built for Zisk, is a row of the second.
+interpreter is the status quo, a row of every table, the instruction
+counts and the Zisk and SP1 costs; ethrex's, built for Zisk, is a row
+of the Zisk table.  The ratios of every table are taken to the floor,
+`interp/256`: a plain interpreter that does what a client must and no
+more.
 `interp` is this harness's own interpreter.  Every other row runs
 code with EIP-7979's instructions, validated, but for the C, which
 runs no EVM code at all.  Every compiled row is measured as if its
 code were cached.
 
 The metric is executed RISC-V instructions, counted exactly by qemu.
-It is a proxy for proving cost in a RISC-V zkVM — the cost one zkVM
-reports is given below — and a rough proxy for native throughput.
+It is a proxy for proving cost in a RISC-V zkVM — the costs two zkVMs
+report are given below — and a rough proxy for native throughput.
 
 ## Measured results
 
-Five rows carry the argument, and are the table of EIP-7979.  The
-counts are rounded.  In parentheses is each count's gain over evmone's
-Baseline interpreter, and the last column is the geometric mean of a
+The 256-bit rows are the table of EIP-7979.  The counts are
+rounded.  In parentheses is each count's gain over the floor, the
+plain interpreter, and the last column is the geometric mean of a
 row's gains, a crude mark of its merit:
 
 | | mul chain | call tree | xorshift | euclid | store and sum | state machine | fibonacci | geo mean |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **256-bit evmone Baseline** | 3.5M | 3.9M | 2.9M | 5.8M | 5.4M | 3.4M | 2.7M | **1.0x** |
-| **256-bit naive compiler** | 1.3M (2.7x) | 1.1M (3.5x) | 1.2M (2.5x) | 1.4M (4.1x) | 2.2M (2.4x) | 1.3M (2.6x) | 864K (3.2x) | **2.9x** |
-| **256-bit streaming JIT** | 415K (8.5x) | 55K (72x) | 628K (4.7x) | 264K (22x) | 715K (7.5x) | 186K (18x) | 277K (9.8x) | **14x** |
-| **64-bit streaming JIT** | 36K (99x) | 16K (251x) | 34K (87x) | 75K (77x) | 319K (17x) | 80K (43x) | 143K (19x) | **58x** |
-| **64-bit hand-written C** | 36K (99x) | 8K (487x) | 28K (106x) | 64K (91x) | 46K (118x) | 52K (66x) | 137K (20x) | **95x** |
+| **256-bit plain interpreter** | 4.8M | 7.3M | 4.9M | 7.5M | 7.4M | 6.2M | 5.1M | **1.0x** |
+| **256-bit evmone Baseline** | 3.5M (1.4x) | 3.9M (1.9x) | 2.9M (1.7x) | 5.8M (1.3x) | 5.4M (1.4x) | 3.4M (1.8x) | 2.7M (1.9x) | **1.6x** |
+| **256-bit interpreted register code** | 4.0M (1.2x) | 3.6M (2.0x) | 3.7M (1.3x) | 4.6M (1.6x) | 6.1M (1.2x) | 4.2M (1.5x) | 2.8M (1.8x) | **1.5x** |
+| **256-bit naive compiler** | 1.3M (3.6x) | 1.1M (6.5x) | 1.2M (4.2x) | 1.4M (5.3x) | 2.2M (3.4x) | 1.3M (4.7x) | 864K (5.9x) | **4.7x** |
+| **256-bit AOT compiler** | 415K (11x) | 55K (134x) | 628K (7.8x) | 264K (28x) | 715K (10x) | 186K (34x) | 277K (19x) | **22x** |
+| **256-bit JIT compiler** | 415K (11x) | 55K (134x) | 628K (7.8x) | 264K (28x) | 715K (10x) | 186K (34x) | 277K (19x) | **22x** |
+| **256-bit LLVM** | 306K (16x) | 68K (107x) | 202K (24x) | 328K (23x) | 991K (7.5x) | 226K (28x) | 427K (12x) | **22x** |
+| **256-bit hand-written C** | 181K (26x) | 16K (458x) | 139K (35x) | 76K (99x) | 79K (94x) | 60K (105x) | 151K (34x) | **76x** |
 
 Every row, exactly: executed instructions, whole program, freestanding
 binaries (no libc, so the counts are pure); the evmone rows are taken
@@ -57,12 +81,15 @@ kernel:
     VM          mul chain  call tree  xorshift   euclid  store and sum  state machine  fibonacci
     evmone        3522604    3931969   2926637  5840640        5359766        3418625    2722208
     evmone/adv    4242881    5835606   3517118  7314908        6389056        4561427    3750265
+    simple/256    4792936    7512403   4965344  7416150        8718557        6184051    5218095
     interp/256    4767567    7333571   4920005  7500717        7425193        6240325    5135098
-    interp/64     4327245    7097749   4235683  6899426        6011852        5647408    4873893
+    interp/64     4327245    7097749   4232683  6899426        6011852        5643538    4873893
     ir/256        3981584    3631584   3688644  4622583        6130805        4167748    2835528
     ir/64         1906173    2518173   2011214  2822286        2992326        2296155    1855769
     naive/256     1315948    1119948   1158976  1412799        2215000        1316355     863684
     naive/64       120665     405665    147676   234224         453662         198476     233136
+    aot/256        415081      54920    627952   264257         714920         185742     277304
+    aot/64          35639      15642     33645    75498         318633          80309     142710
     jit/256        415081      54920    627952   264257         714920         185742     277304
     jit/64          35639      15642     33645    75498         318633          80309     142710
     llvm/256       305911      68396    201895   327734         990929         226250     427118
@@ -70,21 +97,24 @@ kernel:
     c/256          181227      16029    139036    75883          79034          59693     150860
     c/64            35581       8082     27584    64450          45589          51760     137492
 
-    ratio to evmone                                                                                 geo mean
-    evmone            1.0        1.0       1.0      1.0            1.0            1.0        1.0      1.0
-    evmone/adv        0.8        0.7       0.8      0.8            0.8            0.7        0.7      0.8
-    interp/256        0.7        0.5       0.6      0.8            0.7            0.5        0.5      0.6
-    interp/64         0.8        0.6       0.7      0.8            0.9            0.6        0.6      0.7
-    ir/256            0.9        1.1       0.8      1.3            0.9            0.8        1.0      0.9
-    ir/64             1.8        1.6       1.5      2.1            1.8            1.5        1.5      1.7
-    naive/256         2.7        3.5       2.5      4.1            2.4            2.6        3.2      2.9
-    naive/64         29.2        9.7      19.8     24.9           11.8           17.2       11.7     16.5
-    jit/256           8.5       71.6       4.7     22.1            7.5           18.4        9.8     13.6
-    jit/64           98.8      251.4      87.0     77.4           16.8           42.6       19.1     58.3
-    llvm/256         11.5       57.5      14.5     17.8            5.4           15.1        6.4     13.7
-    llvm/64         115.1      485.5      95.6     82.9           15.5           49.2       10.8     62.4
-    c/256            19.4      245.3      21.0     77.0           67.8           57.3       18.0     47.4
-    c/64             99.0      486.5     106.1     90.6          117.6           66.0       19.8     95.3
+    ratio to interp/256                                                                             geo mean
+    evmone            1.4        1.9       1.7      1.3            1.4            1.8        1.9      1.6
+    evmone/adv        1.1        1.3       1.4      1.0            1.2            1.4        1.4      1.2
+    simple/256        1.0        1.0       1.0      1.0            0.9            1.0        1.0      1.0
+    interp/256        1.0        1.0       1.0      1.0            1.0            1.0        1.0      1.0
+    interp/64         1.1        1.0       1.2      1.1            1.2            1.1        1.1      1.1
+    ir/256            1.2        2.0       1.3      1.6            1.2            1.5        1.8      1.5
+    ir/64             2.5        2.9       2.4      2.7            2.5            2.7        2.8      2.6
+    naive/256         3.6        6.5       4.2      5.3            3.4            4.7        5.9      4.7
+    naive/64         39.5       18.1      33.3     32.0           16.4           31.4       22.0     26.3
+    aot/256          11.5      133.5       7.8     28.4           10.4           33.6       18.5     21.6
+    aot/64          133.8      468.8     146.2     99.3           23.3           77.7       36.0     92.8
+    jit/256          11.5      133.5       7.8     28.4           10.4           33.6       18.5     21.6
+    jit/64          133.8      468.8     146.2     99.3           23.3           77.7       36.0     92.8
+    llvm/256         15.6      107.2      24.4     22.9            7.5           27.6       12.0     21.8
+    llvm/64         155.8      905.5     160.8    106.5           21.5           89.8       20.4     99.3
+    c/256            26.3      457.5      35.4     98.8           93.9          104.5       34.0     75.6
+    c/64            134.0      907.4     178.4    116.4          162.9          120.6       37.3    151.7
 
 Seven kernels, each driven by a count from calldata, each exercising a
 different part of the machine: *mul chain*, the multiplier and the ALU
@@ -98,16 +128,18 @@ Their code is below.
 **The status quo** is evmone 0.26.0, running each kernel's code as a
 compiler emits it today, the bytecode of the `interp/256` row.  Its
 Baseline interpreter has long been the steady baseline for EVM
-performance, and every ratio in the tables is taken to it.
+performance.  The ratios in the tables are taken to the floor,
+`interp/256`; the text below gives many of them over evmone, and says
+so where it does.
 
 **The naive compiler** removes the dispatch and nothing else: 2.4x to
 4.1x over evmone at 256 bits.  It is naive by construction: at 256
 bits every value stays in memory, 32 bytes to a stack slot, and the
 EVM's stack shuffles become copies that a second look would remove.
 
-**The streaming JIT** takes that second look, a block at a time: 4.7x
-to 72x over evmone at 256 bits, and 1.8x to 20x over the naive
-compiler.  "The streaming JIT", below, says how.
+**The JIT compiler** takes that second look, a basic block at a time:
+4.7x to 72x over evmone at 256 bits, and 1.8x to 20x over the naive
+compiler.  "The JIT compiler", below, says how.
 
 **The 64-bit instructions** then put the same JIT at 17x to 251x.
 Where a kernel's values fit 64 bits anyway, the instructions buy 1.9x
@@ -152,7 +184,7 @@ once a block.  It executes 1.2x to 1.5x more instructions than
 Baseline on every kernel.  These are counts, not time: Advanced is
 tuned for speed on a CPU, and is an experiment still going on.
 
-`ir` is the code translated once at deploy to a register code and
+`ir` is the code compiled once at deploy to a register code and
 then interpreted.  It is level with evmone at 256 bits, 0.8x to 1.3x,
 and 1.5x to 2.1x ahead with EVM64.  It keeps one dispatch per
 operation, which is why it stops there.
@@ -176,7 +208,7 @@ decided ahead of time, so every row tests them at each call.  The call
 tree's 251x is what calls cost when they can be dissolved; this is
 what they cost when they cannot.
 
-## The streaming JIT
+## The JIT compiler
 
 The JIT reads the code once, a basic block at a time (`stream.py`),
 and knows of what lies ahead only what was computed at deploy and
@@ -380,34 +412,36 @@ memory access by its width and alignment.
     VM          mul chain  call tree   xorshift     euclid  store and sum  state machine  fibonacci
     evmone      279097913  312014223  233832003  468027255      408208346      261692752  212851700
     ethrex      108727363  156323892  133262705  184544407      162788073      149016725  125625787
+    simple/256  387400638  601484595  404415149  596669074      702229871      487820536  413508185
     interp/256  358358912  545827699  373760696  560779244      572886356      462959866  379551071
-    interp/64   323182967  529929020  317095016  515892340      459531564      419893205  362205947
+    interp/64   323182967  529929020  316909016  515892340      459531564      419653265  362205947
     ir/256      326635133  300319167  304168107  374248826      496273311      332931412  231789348
     ir/64       161721544  214512431  170016945  239029444      258999572      192623748  157104982
     naive/256   104616691   84831966   92676378  106213423      167839442       96153649   63777835
     naive/64      9173151   29420630   11317921   17378486       40414431       14260896   16867247
-    jit/256      38249863    4414284   55720024   22797931       61818952       15316889   21030813
-    jit/64        3521165    1238383    3524625    6496497       31091225        6245109   10529626
+    aot/256      38249863    4414284   55720024   22797931       61818952       15316889   21030813
+    aot/64        3521165    1238383    3524625    6496497       31091225        6245109   10529626
     llvm/256     27372053    4949984   20221622   23358339       83092430       15794767   29893701
     llvm/64       3167088     755205    3334146    6668047       35006189        5720745   18782782
     c/256        17843025    1348332   16003394    6674350        6364575        4518489   11441013
     c/64          3581178     768019    3147189    5601881        3860072        3842375   10455333
 
-    ratio to evmone                                                                                 geo mean
-    evmone            1.0        1.0        1.0        1.0            1.0            1.0        1.0      1.0
-    ethrex            2.6        2.0        1.8        2.5            2.5            1.8        1.7      2.1
-    interp/256        0.8        0.6        0.6        0.8            0.7            0.6        0.6      0.7
-    interp/64         0.9        0.6        0.7        0.9            0.9            0.6        0.6      0.7
-    ir/256            0.9        1.0        0.8        1.3            0.8            0.8        0.9      0.9
-    ir/64             1.7        1.5        1.4        2.0            1.6            1.4        1.4      1.5
-    naive/256         2.7        3.7        2.5        4.4            2.4            2.7        3.3      3.0
-    naive/64         30.4       10.6       20.7       26.9           10.1           18.4       12.6     17.1
-    jit/256           7.3       70.7        4.2       20.5            6.6           17.1       10.1     12.6
-    jit/64           79.3      252.0       66.3       72.0           13.1           41.9       20.2     52.2
-    llvm/256         10.2       63.0       11.6       20.0            4.9           16.6        7.1     13.6
-    llvm/64          88.1      413.2       70.1       70.2           11.7           45.7       11.3     52.4
-    c/256            15.6      231.4       14.6       70.1           64.1           57.9       18.6     42.6
-    c/64             77.9      406.3       74.3       83.5          105.8           68.1       20.4     83.7
+    ratio to interp/256                                                                             geo mean
+    evmone            1.3        1.7        1.6        1.2            1.4            1.8        1.8      1.5
+    ethrex            3.3        3.5        2.8        3.0            3.5            3.1        3.0      3.2
+    simple/256        0.9        0.9        0.9        0.9            0.8            0.9        0.9      0.9
+    interp/256        1.0        1.0        1.0        1.0            1.0            1.0        1.0      1.0
+    interp/64         1.1        1.0        1.2        1.1            1.2            1.1        1.0      1.1
+    ir/256            1.1        1.8        1.2        1.5            1.2            1.4        1.6      1.4
+    ir/64             2.2        2.5        2.2        2.3            2.2            2.4        2.4      2.3
+    naive/256         3.4        6.4        4.0        5.3            3.4            4.8        6.0      4.6
+    naive/64         39.1       18.6       33.0       32.3           14.2           32.5       22.5     26.0
+    aot/256           9.4      123.7        6.7       24.6            9.3           30.2       18.0     19.2
+    aot/64          101.8      440.8      106.0       86.3           18.4           74.1       36.0     79.6
+    llvm/256         13.1      110.3       18.5       24.0            6.9           29.3       12.7     20.7
+    llvm/64         113.2      722.8      112.1       84.1           16.4           80.9       20.2     79.8
+    c/256            20.1      404.8       23.4       84.0           90.0          102.5       33.2     65.0
+    c/64            100.1      710.7      118.8      100.1          148.4          120.5       36.3    127.5
 
 The first row is the status quo, as in the instruction counts:
 evmone's Baseline interpreter, the same version on the same code,
@@ -416,20 +450,23 @@ interpreter, built for Zisk.  It does its 256-bit arithmetic in Zisk's
 accelerators, which evmone does not, and is 1.7x to 2.6x cheaper.
 This harness's own interpreter costs 1.2x to 1.8x as much as evmone.
 The naive compiler at 256 bits is 2.4x to 4.4x cheaper than evmone,
-and the JIT 4.2x to 71x.  With the 64-bit instructions the naive
-compiler is 10x to 30x cheaper, the JIT 13x to 252x, and LLVM 11x to
-413x.  The kernels written in C at 64 bits are 20x to 406x cheaper
-than evmone; the JIT is between 0.98x and 1.2x of them on four
-kernels, 1.6x on the call tree and the state machine, and 8.1x on
-store and sum.
+and the AOT compiler 4.2x to 71x.  With the 64-bit instructions the
+naive compiler is 10x to 30x cheaper, the AOT compiler 13x to 252x,
+and LLVM 11x to 413x.  The kernels written in C at 64 bits are 20x to
+406x cheaper than evmone; the AOT compiler is between 0.98x and 1.2x
+of them on four kernels, 1.6x on the call tree and the state machine,
+and 8.1x on store and sum.
 
 Row against row, the naive compiler at 256 bits is between 0.97x and
 2.0x of ethrex: the compiled code does not use the accelerators.  The
-JIT at 256 bits is 2.4x to 35x cheaper than ethrex, and with the
-64-bit instructions 5.2x to 126x.
+AOT compiler at 256 bits is 2.4x to 35x cheaper than ethrex, and with
+the 64-bit instructions 5.2x to 126x.
 
 Outputs were verified in-VM (the UART echoes the returndata) and
-costs are deterministic across runs.  To reproduce: `sh zisk-setup.sh`
+costs are deterministic across runs.  On 1 January 2027 the table
+was taken again with a ziskemu built by `zisk-setup.sh` as it stands,
+nothing stubbed: every row but ethrex's, which was not run, came out
+to the digit.  To reproduce: `sh zisk-setup.sh`
 builds `ziskemu` from the zisk repo at tag v1.4.0-alpha (the script
 says what it needs and why), then `python3 harness.py zisk`, with
 `RV_EVMONE_ZISK` and `RV_ETHREX` naming evmone's object and ethrex's
@@ -440,6 +477,147 @@ by the same ecall, the stack in Zisk's own stack region.  The ziskemu
 used here, 1.4.0-alpha (64a1f16), was built with the prover's crates
 stubbed out to fit this sandbox's build limits; `ziskemu -X` does not
 use them.
+
+## The cost in a second zkVM
+
+The same binaries again, built for SP1 (Succinct's RV64IM zkVM) and
+run in its executor.  The figure is SP1's gas: its own estimate, from
+an execution, of what the run costs to prove.  No proof is generated.
+Each figure is less that of a guest that only starts and halts, and
+evmone's less that of a run whose code is STOP.
+
+    VM                mul chain      call tree       xorshift         euclid  store and sum  state machine      fibonacci
+    evmone              2676706        2980766        2228153        4583843        4555613        2587387        2068001
+    simple/256          3943748        6166398        4049324        6138496        7565049        5037831        4292614
+    interp/256          3769755        5775800        3856415        5963590        6102281        4921066        4064306
+    interp/64           3410805        5597122        3304487        5459841        4906862        4451472        3862630
+    ir/256              3122193        2833404        2934834        3736024        5063435        3281232        2220211
+    ir/64               1569526        2037423        1653491        2351911        2605256        1878895        1508839
+    naive/256           1037576         814951         946049        1121770        2031865        1039516         645830
+    naive/64              82747         258810         105845         193521         518299         141163         153982
+    aot/256              347446          44678         522166         247611         809463         157913         208808
+    aot/64                30077          10488          32680          91644         427479          62828          92795
+    llvm/256             251391          52470         207999         296878        1065161         202521         297496
+    llvm/64               26017           6144          30726          92174         448736          58582         173566
+    c/256                155162          11919         157828          95437         181377          52075         103632
+    c/64                  28731           6111          29032          83268          62159          43448          92864
+
+    ratio to interp/256
+    VM                mul chain      call tree       xorshift         euclid  store and sum  state machine      fibonacci       geo mean
+    evmone                  1.4            1.9            1.7            1.3            1.3            1.9            2.0            1.6
+    simple/256              1.0            0.9            1.0            1.0            0.8            1.0            0.9            0.9
+    interp/256              1.0            1.0            1.0            1.0            1.0            1.0            1.0            1.0
+    interp/64               1.1            1.0            1.2            1.1            1.2            1.1            1.1            1.1
+    ir/256                  1.2            2.0            1.3            1.6            1.2            1.5            1.8            1.5
+    ir/64                   2.4            2.8            2.3            2.5            2.3            2.6            2.7            2.5
+    naive/256               3.6            7.1            4.1            5.3            3.0            4.7            6.3            4.7
+    naive/64               45.6           22.3           36.4           30.8           11.8           34.9           26.4           27.7
+    aot/256                10.8          129.3            7.4           24.1            7.5           31.2           19.5           19.7
+    aot/64                125.3          550.7          118.0           65.1           14.3           78.3           43.8           82.5
+    llvm/256               15.0          110.1           18.5           20.1            5.7           24.3           13.7           19.7
+    llvm/64               144.9          940.1          125.5           64.7           13.6           84.0           23.4           84.0
+    c/256                  24.3          484.6           24.4           62.5           33.6           94.5           39.2           58.1
+    c/64                  131.2          945.1          132.8           71.6           98.2          113.3           43.8          128.4
+
+The first row is evmone's Baseline interpreter again, the same version
+on the same code, built for SP1.  This harness's own interpreter costs
+1.3x to 2.0x as much.  The naive compiler at 256 bits is 2.2x to 4.1x
+cheaper than evmone, and the AOT compiler 4.3x to 67x.  With the
+64-bit instructions the naive compiler is 8.8x to 32x cheaper, the AOT
+compiler 11x to 284x, and LLVM 10x to 485x.  The kernels written in C
+at 64 bits are 22x to 488x cheaper than evmone; the AOT compiler is
+between 1.0x and 1.13x of them on four kernels, 1.45x on the state
+machine, 1.7x on the call tree, and 6.9x on store and sum.
+
+The instructions SP1 executes are the ones qemu counts: for the
+interpreters, the naive compiler, the AOT compiler and the C, within
+0.4% of the first table's figures, less start-up.  (The LLVM rows
+differ by up to 5%, compiled here for RV64IM and there for RV64GC.)
+SP1's gas is not a count of instructions.  It charges 0.65 to 0.85 per
+instruction where a kernel computes in registers, and 1.2 to 1.4 where
+it divides or works in memory, on euclid and on store and sum.  So the
+gains in SP1's measure are those of the instruction counts where the
+work is arithmetic and calls, and smaller where it is memory: the
+64-bit AOT compiler is 16x ahead of evmone on store and sum by
+instructions, and 11x by SP1's gas.
+
+Outputs were verified in-VM (the executor returns what the guest
+writes) and the figures are the same from run to run.  To reproduce:
+`sh sp1-setup.sh` builds `sp1run`, a few lines over SP1's SDK, against
+SP1 at the commit the script names (main at 7534b7c, 22 Dec 2026,
+v6.10.0 and after), then `python3 harness.py sp1`, with
+`RV_EVMONE_SP1` naming evmone's object for its row.  The binaries
+differ from the qemu ones in `sp1.ld`, `-DSP1`, `-mcmodel=medany` and
+`-march=rv64im`, since SP1 decodes neither compressed nor atomic
+instructions: output by SP1's WRITE, the stack below the image at
+0x78000000, and a halt by SP1's protocol, which commits the digest of
+the public values (none here) before it stops.  There is no ethrex row:
+ethrex's SP1 guest is not built here.
+
+## Wall-clock time
+
+The tables above count instructions, and what two zkVMs would charge
+for them.  `native.py` measures the time itself, on the machine that
+runs it: x86-64 Linux, with no emulator.
+
+It can do so only for the rows whose code can be made for that
+machine: evmone's two interpreters, this harness's two, the LLVM row,
+and the kernels in C.  The naive compiler and the `aot` and `jit`
+compilers emit RISC-V and are not here; the LLVM row is the compiled
+code that can be timed.  The kernels take larger arguments than in the tables above, so
+that a run lasts long enough to time: 5,000,000 for the mul chain,
+1,500,000 for the call tree, 3,000,000 for xorshift, 300,000 for
+euclid, 150,000 for the state machine, 30 for fibonacci.  Store and
+sum stays at 4096 words, which is all the memory the kernels in C
+keep; its times are microseconds and less sure than the rest.
+
+    wall-clock time, milliseconds (least of 10 runs)
+                     mul chain      call tree       xorshift         euclid  store and sum  state machine      fibonacci
+    evmone             166.435        160.828        191.323         80.384          0.320        562.630         82.014
+    evmone/adv         203.786        329.354        216.854        122.291          0.401        828.202        125.190
+    interp/256         344.128        492.583        328.751        154.088          0.712       1451.432        182.449
+    interp/64          308.049        471.680        298.068        136.329          0.565       1318.213        172.242
+    ir/256             197.227        180.013        216.278         80.333          0.464        703.029         82.272
+    ir/64              101.472        136.350        109.576         54.562          0.220        435.283         58.239
+    llvm/256            11.297          3.302         11.202          7.810          0.067         44.752          8.675
+    llvm/64              3.876          0.392          4.650          6.348          0.028         30.938          6.315
+    c/256                9.047          0.972         11.174          6.311          0.017         25.989          4.627
+    c/64                 3.876          0.396          4.650          6.301          0.009         24.594          4.590
+
+    ratio to interp/256                                                                                      geo mean
+    evmone                 2.1            3.1            1.7            1.9            2.2            2.6            2.2       2.2
+    evmone/adv             1.7            1.5            1.5            1.3            1.8            1.8            1.5       1.6
+    interp/256             1.0            1.0            1.0            1.0            1.0            1.0            1.0       1.0
+    interp/64              1.1            1.0            1.1            1.1            1.3            1.1            1.1       1.1
+    ir/256                 1.7            2.7            1.5            1.9            1.5            2.1            2.2       1.9
+    ir/64                  3.4            3.6            3.0            2.8            3.2            3.3            3.1       3.2
+    llvm/256              30.5          149.2           29.3           19.7           10.6           32.4           21.0      29.4
+    llvm/64               88.8         1256.6           70.7           24.3           25.4           46.9           28.9      67.8
+    c/256                 38.0          506.8           29.4           24.4           41.9           55.8           39.4      53.6
+    c/64                  88.8         1243.9           70.7           24.5           79.1           59.0           39.7      86.2
+
+Measured on one core of a two-core virtual machine (an Intel Xeon, its
+model not reported; gcc 13.3 -O2 for the C, LLVM 15 for the LLVM row,
+evmone by the compiler of `evmone-setup.sh`), 1 January 2027.  A
+second run of the whole table differed from this one by at most 2.1%.
+
+At 256 bits the gain in time is the gain in instructions: the LLVM
+row is 13x faster than evmone here and executes 14x fewer
+instructions above.  At 64 bits the time gains less than the count:
+30x against 62x for the LLVM row, and 39x against 95x for the C.  The
+compiled code is 0.4 to 31 ms where evmone takes 80 to 560, store and
+sum apart; on four
+kernels the LLVM row at 64 bits takes the time of the C, to within 1%.
+
+Every run's result is checked against the kernel's oracle.  The time
+is taken inside the process, from entry to exit, by the monotonic
+clock, so starting the process is not counted; for evmone it is the
+time of `execute()`, which includes its analysis of the code.  Each
+cell is run ten times and the least time taken.  The gas is not
+checked at these sizes: the tables above check it at theirs.  To
+reproduce: `sh native-setup.sh DIR` with the directory given to
+`evmone-setup.sh`, then `NATIVE_EVMONE=DIR/evmone-time python3
+native.py`.
 
 ## The status quo
 
@@ -670,12 +848,12 @@ kernels and the examples:
     asm.py       a small assembler, for the state machine and the
                  programs of enter_test.py
     naive.py     validated bytecode -> RISC-V assembly, each
-                 instruction from a template (both widths): the naive
+                 instruction by itself (both widths): the naive
                  rows.  Also what every compiler here reads from
                  validation
-    stream.py    the streaming JIT, a block at a time, from the tables
-                 kept at deploy (both widths): the jit rows.  The tests
-                 also run it without its loop table
+    stream.py    the JIT compiler, a basic block at a time, from the
+                 tables kept at deploy (both widths): the jit rows.
+                 The tests also run it without its loop table
     opt.py       the same compiler in two passes, finding the loops
                  itself: it plans the loop tables, and is stream.py's
                  oracle.  Its last part is the 256-bit side
@@ -688,6 +866,7 @@ kernels and the examples:
     interp_ir.c  register-IR interpreter, block-level gas
     runtime.c    _start, syscalls, hex printer; keeps counts pure
     zisk.ld      linker script for the Zisk zkVM build
+    sp1.ld       linker script for the SP1 zkVM build
     kernels.c    the kernels written in C, metered: the c/64 row
     kernels256.c the same at 256 bits: the c/256 row
     harness.py   builds all cells, verifies agreement, counts
@@ -698,19 +877,32 @@ kernels and the examples:
     setup.sh     non-root toolchain from Ubuntu 22.04 debs; pins to 22.04
                  on other hosts so the counts reproduce
     zisk-setup.sh  builds ziskemu for the Zisk rows
+    sp1-setup.sh   builds sp1run for the SP1 rows
+    sp1run/      runs a guest in SP1's executor and prints its counts
+                 (sp1run/src/bin/sp1prove.rs would prove a guest and
+                 verify the proof; it compiles, and has proved nothing:
+                 SP1's prover wants more memory than the 8 GB it was
+                 tried in)
     native-cost/ the naive compiler in C: what translating costs,
                  and how big compiled code is
     evmone_run.cpp  runs one bytecode in evmone: the evmone rows
-    evmone_zisk.cpp  the same in Zisk, with the little of a C library
-                 that evmone needs there: the evmone row of that table
+    evmone_zisk.cpp  the same in Zisk and in SP1, with the little of a
+                 C library that evmone needs there: the evmone row of
+                 those tables
     evmone-setup.sh  builds evmone for RISC-V with each of them
+    simple.c     the simplest interpreter: the simple row, the floor
+    simple_test.py  simple.c against interp.c, results and gas
+    tables.py    the EIPs' tables, made from the tables here
+    native.py    wall-clock time on the machine's own processor
+    evmone_time.cpp, native-setup.sh  evmone for that: its rows there
     ethrex.py    runs one bytecode in ethrex's Zisk guest: the ethrex row
     ethrex-setup.sh  builds that guest
 
 Run `sh setup.sh` once, then `python3 harness.py` (or the phases
-`examples`, `counter`, `measure [substring]`, `zisk [substring]`;
-without `RV_EVMONE`, `RV_EVMONE_ZISK` and `RV_ETHREX` the tables lack
-those rows and take their ratios to their first row), then the tests above, and
+`examples`, `counter`, `measure [substring]`, `zisk [substring]`,
+`sp1 [substring]`; without `RV_EVMONE`, `RV_EVMONE_ZISK`,
+`RV_EVMONE_SP1` and `RV_ETHREX` the tables lack
+those rows), then the tests above, and
 `python3 prefix_table.py` for the prefix table.  The fast TB-log
 counter is checked against plain singlestep counting.  The LLVM cells
 are built when `llc` is present (setup.sh fetches LLVM 15; `RV_LLVM`
